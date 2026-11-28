@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the paper."
+authors:
+- family-names: Subramani
+  given-names: Sanjith
+title: "Context-Conditioned Spectral Graph Diffusion Rescues Zero-Shot Cross-Tissue Perturbation Prediction Beyond Foundation Models"
+date-released: 2026-11-28
+url: "https://github.com/sssanjith-rgb/tissue-gated-diffusion"
+type: software
