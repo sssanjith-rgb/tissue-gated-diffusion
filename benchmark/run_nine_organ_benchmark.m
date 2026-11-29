@@ -1,3 +1,5 @@
+% This file tests eight ways of guessing how drugs change genes in nine body parts.
+% It holds out one body part at a time so we can see which way works best on tissue it has not seen.
 % run_nine_organ_benchmark.m
 % FULL 9-ORGAN LEAVE-ONE-ORGAN-OUT BENCHMARK (restored, Phase 5).
 % Evaluates Full Ridge alongside the top architectures on all 9 organs:
@@ -84,6 +86,8 @@ fprintf('Models: Ridge, Gated, V2, V3, Path B, B3 champion, V3 improve champion,
 fprintf('Results checkpointed after every completed organ fold.\n');
 
 % ---- Metadata audit: what lives in ../data_real/ ----
+% This step lists the real data files so we know what is there before the test starts.
+% It also checks that no drug detail tables are hiding in the folder.
 fprintf('\n=== Metadata audit: ../data_real/ ===\n');
 dlist = dir(fullfile('..', 'data_real'));
 for k = 1:numel(dlist)
@@ -99,12 +103,15 @@ fprintf('No drug-target, MoA, SMILES, dose, or time tables exist in ../data_real
 fprintf('Rank 2 therefore uses a graph-diffused mean prior, not per-drug features.\n');
 
 % ---- Tissue eigendecomposition once (gamma 1.0), cached to disk ----
+% This step works out the tissue wiring once and saves it so later steps can reuse it.
 fprintf('\n--- Computing tissue eigendecomposition (gamma 1.0) ---\n');
 [Vgated, lamGated] = compute_tissue_eigendecomp(data.A, data.baseline, 1.0);
 save(fullfile('..', 'results', 'eigCache.mat'), 'Vgated', 'lamGated');
 fprintf('Saved eigendecomposition to ../results/eigCache.mat\n');
 
 % ---- Hyperparameters ----
+% These numbers set how much each method is kept in check.
+% They stay fixed for the whole run so every model is judged on the same terms.
 lambdaRidge = 10;
 lambdaLoss = 0.5;
 maxFit = 5000;
@@ -145,6 +152,8 @@ perExpRall = cell(nFolds, nModels);
 perExpMSE = cell(nFolds, nModels);
 foldResults = struct();
 
+% The next big block runs the same test nine times, once with each body part held out.
+% Each pass trains on eight parts and tests on the one left out.
 for fi = 1:nFolds
     heldOut = evalOrgans(fi);
     fprintf('\n########## FOLD %d of %d: held-out %s (index %d) ##########\n', ...
@@ -162,6 +171,8 @@ for fi = 1:nFolds
     cellTest = data.cellIdx(testIdx);
 
     % Fit sample and check set, mirroring run_fused_stacker_baseline.m
+% This step splits the training data into a part for fitting and a part for checking.
+% The check part stays apart so the fit cannot peek at it.
     % so the check set is disjoint from the diffusion fit sample.
     if numel(trainIdx) > maxFit
         samplePositions = unique(round(linspace(1, numel(trainIdx), maxFit)));
@@ -186,6 +197,8 @@ for fi = 1:nFolds
     end
 
     % Cohort labels (Shared-Drug vs Unseen-Drug) for test and check sets.
+% This step marks each test drug as seen before in another body part or brand new.
+% That split shows if a model can handle drugs it has never met.
     [~, drugNum] = ismember(data.drugIDsAll, data.drugIDs);
     drugOrganCount = accumarray([drugNum, data.organIdx], 1, ...
         [numel(data.drugIDs), numel(data.organs)]);
@@ -203,6 +216,8 @@ for fi = 1:nFolds
         numel(checkPos), sum(isSharedCheck), sum(~isSharedCheck));
 
     % ---- Rank 2: graph-diffused mean prior for unseen drugs ----
+% This step gives brand new drugs a starting guess built from the average of known drugs.
+% Without it those drugs would start from nothing and the test would be unfair.
     % Mean prior profile from training experiments only (leakage-free).
     meanPrior = mean(priorsTrain, 2);
     % Diffuse it once per cell line through that cell line tissue-gated graph.
@@ -240,6 +255,8 @@ for fi = 1:nFolds
         norm(diffPriorCell(:, cellTest(1))), norm(meanPrior));
 
     % ---- Baselines on ORIGINAL priors (Phase 4, for a fair comparison) ----
+% This step runs the simple older methods on the plain starting data.
+% They give a baseline score that the newer methods must beat.
     % Full Ridge (original priors).
     Xtrain = priorsTrain.';
     YtrainT = Ytrain.';
@@ -265,6 +282,8 @@ for fi = 1:nFolds
     YhatGatedTest = predict_diffusion_batch(priorsTest, Vgated, lamGated, cellTest, thetaGated);
 
     % ---- V2 Stacked Ridge + Gated Diffusion (baseline, original priors) ----
+% This step blends two simple guesses into one combined guess.
+% It uses the same recipe as before so the old result can be matched exactly.
     % Identical to run_fused_stacker_baseline.m, so V2 reproduces exactly.
     fprintf('\n--- V2: Out-of-Fold Stacked Ridge + Gated (original priors) ---\n');
     w1v = zeros(nGenes, 1);
@@ -287,6 +306,8 @@ for fi = 1:nFolds
     YhatStackedTest = w1v .* YhatRidgeTest + w2v .* YhatGatedTest + bv;
 
     % ---- Path A: Full Ridge on Rank-2 priors ----
+% This step runs the simple straight line method on the improved starting guesses.
+% It shows how much the better starting guess helps on its own.
     XtrainR2 = priorsTrainR2.';
     WridgeFullR2 = (XtrainR2.' * XtrainR2 + lambdaRidge * eye(nGenes)) \ (XtrainR2.' * YtrainT);
     YhatRidgeCheckR2 = (PcheckR2.' * WridgeFullR2).';
@@ -298,6 +319,8 @@ for fi = 1:nFolds
     YhatRidgeOOFCheckR2 = (PcheckR2.' * WridgeOOFR2).';
 
     % ---- Path A: Gated diffusion with LEARNED gamma (grid over gamma) ----
+% This step tries three settings and keeps the one that scores best on the check part.
+% The best setting is then used for the real test on the held out body part.
     % For each gamma, fit the Gated theta on the Rank-2 priors and score
     % the Gated check-set r_all. Keep the gamma with the best check r_all.
     fprintf('\n--- Path A: Gated with learned gamma (grid over gamma, Rank-2 priors) ---\n');
@@ -334,6 +357,8 @@ for fi = 1:nFolds
     YhatGatedTestR2 = predict_diffusion_batch(priorsTestR2, bestVg, bestLamg, cellTest, bestThetaGatedR2);
 
     % ---- Multi-scale diffusions (B3 pair: t = 0.5 and t = 2.0, Rank-2 priors) ----
+% This step spreads each drug signal a short way and a longer way through the gene network.
+% Short and long spreads catch effects that travel different distances.
     % Pure diffusions from the gamma-1.0 eigendecomposition. Fixed transforms
     % of the prior, no fitting, so computing them on the check set is leakage-free.
     fprintf('\n--- Multi-scale diffusions (t = 0.5, t = 2.0) ---\n');
@@ -348,6 +373,8 @@ for fi = 1:nFolds
     fprintf('Diffusion alone, check r_all: t=0.5 %.4f, t=2.0 %.4f.\n', rD05c, rD20c);
 
     % ---- Fit the 8 benchmark models (champion configs, check set) ----
+% This step blends the separate guesses into eight full models on the check part.
+% Each blend uses weights learned from the check part only.
     % Model order matches modelNames: Ridge, Gated, V2, V3, PathB, B3,
     % V3improve, PathC. Ridge/Gated/V2 are already computed above.
     fprintf('\n--- Fitting the 8 benchmark models (check set) ---\n');
@@ -382,6 +409,8 @@ for fi = 1:nFolds
     fprintf('Fitted V3, Path B, B3, V3 improve and Path C stackers on the check set.\n');
 
     % ---- Score every model on the held-out test set (All/Shared/Unseen) ----
+% This step grades every model on the body part it has not seen.
+% Scores are kept apart for all drugs, shared drugs and unseen drugs.
     for mi = 1:nModels
         [mseA, rAllA, rDegA, precA, sprA] = metrics_breakthrough(YhatModelsTest{mi}, Ytest);
         benchMSE(fi, mi) = mseA; benchRall(fi, mi) = rAllA; benchRdeg(fi, mi) = rDegA;
@@ -410,6 +439,7 @@ for fi = 1:nFolds
     fprintf('\n');
 
     % ---- Report: held-out test set (All cohort) ----
+% This step prints the scores for this body part so they can be read while the run goes on.
     fprintf('\n=== Held-out test set (%s, %d experiments) ===\n', data.organs{heldOut}, numel(testIdx));
     fprintf('%-12s %8s %8s %8s %8s %8s\n', 'Method', 'MSE', 'r_all', 'r_deg50*', 'prec20', 'spread');
     for mi = 1:nModels
@@ -422,6 +452,8 @@ for fi = 1:nFolds
     fprintf('\n* r_deg50 is a diagnostic: top-50 genes selected by |observed test response|.\n');
 
     % ---- Store this fold and checkpoint to disk ----
+% This step saves everything from this fold so no work is lost if the run stops.
+% The saved file lets the run pick up again from the next body part.
     foldResults(fi).organ = data.organs{heldOut};
     foldResults(fi).heldOut = heldOut;
     foldResults(fi).nTest = numel(testIdx);
@@ -466,11 +498,14 @@ for fi = 1:nFolds
 end
 
 % ---- Save the benchmark workspace ----
+% This step saves all nine folds together in one file for later use.
 savePath = fullfile('..', 'results', 'benchmark_full.mat');
 save(savePath, 'foldResults', 'evalOrgans', 'benchMSE', 'benchRall', 'benchRdeg', 'benchPrec', 'benchSpread', 'benchMSEsh', 'benchRallsh', 'benchRdegsh', 'benchMSEun', 'benchRallun', 'benchRdegun', 'perExpRall', 'perExpMSE', 'modelNames', 'gammaVals', 'lambdaStackV3', 'diffuseT');
 fprintf('\nSaved full benchmark workspace to %s\n', savePath);
 
 % ---- Mean across the 9 organs, model leaderboard, composite ranking ----
+% This step averages the scores across all nine body parts and ranks the models.
+% The top model is the one with the best combined score.
 % Composite per model = mean r_deg50 + mean r_all - mean MSE / mean Ridge MSE.
 % Higher is better. The model selector ranks by composite and by each metric.
 fprintf('\n=== FULL 9-ORGAN BENCHMARK LEADERBOARD (mean across all 9 folds) ===\n');
@@ -500,6 +535,7 @@ else
 end
 
 % ---- Per-organ breakdown (All cohort) ----
+% This step prints the scores body part by body part so hard parts stand out.
 fprintf('\n=== Per-organ test r_deg50 (All cohort) ===\n');
 fprintf('%-10s', 'Organ');
 for mi = 1:nModels
@@ -545,6 +581,8 @@ for mi = 1:nModels
 end
 
 % ---- Wilcoxon signed-rank p-values (each model vs Ridge) ----
+% This step checks if each model truly beats the simple baseline or if the gap could be chance.
+% It pairs the scores experiment by experiment before it compares them.
 % Paired by experiment: per-experiment r_all and MSE, concatenated across
 % all 9 folds. signrank tests whether the median paired difference is 0.
 fprintf('\n=== Wilcoxon signed-rank p-values vs Ridge (per-experiment, all 9 folds) ===\n');
@@ -562,6 +600,7 @@ for mi = 2:nModels
 end
 
 % ---- Write CSVs ----
+% This step writes the results into plain tables that the paper and the figures can read.
 % benchmark_results.csv: one row per model, mean across the 9 folds (All).
 T = table(modelNames', mMSE', mRall', mRdeg', mPrec', mSpr', comp', ...
     'VariableNames', {'Model', 'MSE', 'r_all', 'r_deg50', 'prec20', 'spread', 'composite'});
@@ -616,7 +655,11 @@ fprintf('\nWrote benchmark_results.csv, benchmark_results_cohorts.csv, benchmark
 fprintf('\nDone.\n');
 
 % ================= Local functions =================
+% The two small helpers below do jobs the main run needs again and again.
+% One blends two guesses and the other scores each experiment on its own.
 
+% This helper blends two guesses with weights that cannot go below zero.
+% It finds the blend that fits the check part best for each gene.
 function [w1, w2, b] = fit_two_input_stacker(Ar, Bd, Yt, lambdaStack)
 % FIT_V3_STACKER Non-negative 2-input stacker (Path A, original).
 %   Ar, Bd  nGenes x n check predictions (Ridge OOF Rank-2, Gated Rank-2)
@@ -656,6 +699,7 @@ end
 b = ym - (w1.*am + w2.*bm);
 end
 
+% This helper scores one experiment at a time so tests can compare models on the same experiments.
 function [rAllExp, mseExp] = per_experiment_metrics(Yhat, Ytrue)
 % PER_EXPERIMENT_METRICS Per-experiment Pearson r_all and MSE.
 %   Yhat, Ytrue  nGenes x n experiments

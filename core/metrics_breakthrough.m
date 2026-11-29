@@ -1,3 +1,5 @@
+% This file scores one set of predictions against the truth with five simple measures.
+% It matters because these scores show at a glance how close the predictions are and whether the top genes are right.
 function [mse, rAll, rDeg, prec20, spread] = metrics_breakthrough(Yhat, Ytrue)
 % Mean per-experiment metrics: MSE, r_all, r_deg50 diagnostic,
 % precision at 20, and spread. r_deg50 selects the top 50 genes by

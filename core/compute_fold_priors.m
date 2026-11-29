@@ -1,3 +1,5 @@
+% This file builds the starting guess for each drug test before any spreading happens.
+% It matters because the guess uses only other organs, so the held out organ stays truly unseen.
 function priors = compute_fold_priors(data, heldOutOrgan)
 %COMPUTE_FOLD_PRIORS Leakage-free drug prior, plain cross-tissue mean.
 %   priors = compute_fold_priors(data, heldOutOrgan) builds, for every
@@ -42,6 +44,7 @@ for di = 1:numel(data.drugIDs)
     drug = data.drugIDs{di};
     idxDrug = find(strcmp(data.drugIDsAll, drug));
     % Mean response per organ for this drug
+    % For each organ the average response to this drug is worked out first.
     organMeans = zeros(data.nGenes, numel(data.organs));
     organHas = false(1, numel(data.organs));
     for oi = 1:numel(data.organs)

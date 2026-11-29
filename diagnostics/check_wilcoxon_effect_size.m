@@ -1,3 +1,5 @@
+% This file checks how big the win over Ridge really is and if it holds in every organ.
+% It matters because a tiny p value alone can look strong when the real gain is small.
 % check_wilcoxon_effect_size.m
 % Wilcoxon effect sizes + per-organ sign check for the full 9-organ benchmark.
 % The Wilcoxon p-values in benchmark_wilcoxon.csv are so small (down to
@@ -30,12 +32,16 @@ nFolds = numel(evalOrgans);
 nModels = numel(modelNames);
 fprintf('\nLoaded benchmark_full.mat: %d folds, %d models.\n', nFolds, nModels);
 
+% This part lines up each guess with Ridge case by case across all nine organs.
+% Lining them up case by case shows the true size of the gain for each guess.
 % ---- Per-experiment paired differences vs Ridge (all 9 folds) ----
 rallRidgeAll = horzcat(perExpRall{:, 1});
 mseRidgeAll = horzcat(perExpMSE{:, 1});
 N = numel(rallRidgeAll);
 fprintf('Paired experiments: %d.\n', N);
 
+% This part counts in how many of the nine organs each guess beats Ridge.
+% A win in nine out of nine organs is far more convincing than a win in only five.
 % ---- Per-organ sign check (All cohort means) ----
 % benchRall / benchRdeg / benchMSE are nFolds x nModels matrices.
 fprintf('\n=== Per-organ sign check (model beats Ridge on that organ?) ===\n');
@@ -50,6 +56,8 @@ for mi = 2:nModels
     fprintf('%-12s %7d/9 %7d/9 %7d/9\n', modelNames{mi}, signRall(mi), signRdeg(mi), signMSE(mi));
 end
 
+% This part works out the middle gain and a rank based size for each guess next to its p value.
+% Putting size next to the p value keeps the judgment on how much better the guess is.
 % ---- Effect sizes + Wilcoxon p-values (recomputed to confirm) ----
 fprintf('\n=== Effect size next to each Wilcoxon p-value (per-experiment, all 9 folds) ===\n');
 fprintf('%-12s %10s %10s %10s %12s | %10s %10s %10s %12s\n', 'Model', 'med dRall', 'mean dRall', 'r_rb rall', 'p rall', 'med dMSE', 'mean dMSE', 'r_rb MSE', 'p MSE');
@@ -76,6 +84,8 @@ for mi = 2:nModels
 end
 fprintf('\nRead the medians, not the p-values: a median per-experiment r_all gain of +0.01 is small, and the sign check shows whether it holds organ by organ.\n');
 
+% This part saves all the effect sizes and organ counts into a table file.
+% Saving the table keeps the numbers so they can be checked again later.
 % ---- Save CSV ----
 T = table(modelNames', repmat(N, nModels, 1), medDRall', meanDRall', rbRall', pRall', ...
     medDMSE', meanDMSE', rbMSE', pMSE', signRall', signRdeg', signMSE', ...
@@ -85,7 +95,11 @@ T = table(modelNames', repmat(N, nModels, 1), medDRall', meanDRall', rbRall', pR
 writetable(T, fullfile('..', 'results', 'benchmark_effect_size_signcheck.csv'));
 fprintf('\nWrote benchmark_effect_size_signcheck.csv to ../results/.\n');
 
+% This part draws a picture with the size of each win on one side and the organ counts on the other.
+% A picture makes it easy to see at a glance which wins are big and which hold up everywhere.
 % ---- Figure 14: effect size (left) + sign check (right) ----
+% This part draws the bars for the middle gain of each guess.
+% It writes the p value next to each bar so size and p value sit side by side.
 % Left panel: median per-experiment r_all gain vs Ridge, one bar per model,
 % with the Wilcoxon p-value written next to each bar. Right panel: the
 % per-organ sign check, bars showing how many of 9 organs improve on
@@ -111,6 +125,8 @@ xlabel('Median per-experiment r_all gain vs Ridge', 'FontSize', 13);
 title('Effect size: how big is the win?', 'FontSize', 15);
 xlim([min(y) - 0.01, max(y) + 0.03]);
 hold off;
+% This part draws the bars for how many organs improve for each guess.
+% It marks nine out of nine so a full win is easy to spot.
 % Right panel
 subplot(1, 2, 2);
 x = 1:n7;

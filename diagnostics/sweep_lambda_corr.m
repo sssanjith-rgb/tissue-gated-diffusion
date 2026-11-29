@@ -1,3 +1,6 @@
+% This file tries four strengths of a penalty that rewards getting the gene order right.
+% It matters because it checks whether the gap is about the order of the genes rather than their size.
+%
 % sweep_lambda_corr.m
 % Phase 2 Step 3: Pearson correlation hybrid objective sweep, one
 % fold (Skin). Run from the scripts folder. Uses the Phase 3 trainer
@@ -21,14 +24,18 @@
 % Expected runtime is about 15 minutes for the 4 Gated fits.
 
 clear; clc;
+% This line wipes the workspace clean, so old numbers cannot mix into this run.
 
 dataDir = '../data_real';
 data = load_and_validate_data(dataDir);
+% This line loads the real drug response data, so the script has something to work on.
 
+% This part holds out the Skin organ for testing and keeps the rest for training.
 heldOut = 1;
 testIdx = find(data.organIdx == heldOut);
 trainIdx = find(data.organIdx ~= heldOut);
 % Build the leakage-free prior for this fold, then score every model on it.
+% This line builds the starting guesses for this organ using training data only, so the test stays honest.
 priorsFold = compute_fold_priors(data, heldOut);
 priorsTrain = priorsFold(:, trainIdx);
 priorsTest = priorsFold(:, testIdx);
@@ -42,6 +49,7 @@ lambdaVar = 0.0;
 lambdaCorrValues = [0, 0.5, 1.0, 2.0];
 
 % Fit sample and check set, mirroring check_model_fit.m.
+% This part splits the training data into a group for fitting and a group for checking, so the check scores stay honest.
 if numel(trainIdx) > maxFit
     samplePositions = unique(round(linspace(1, numel(trainIdx), maxFit)));
 else
@@ -66,6 +74,7 @@ fprintf('%.2f ', lambdaCorrValues);
 fprintf('\n');
 
 % Ridge-5k and Ridge-30k for reference, fit once.
+% This part fits two plain Ridge models once, so every later score has the same two bars to beat.
 Xfit = priorsTrain(:, samplePositions).';
 YfitT = data.Y(:, fitIdx).';
 Wridge5k = (Xfit.' * Xfit + lambdaRidge * eye(data.nGenes)) \ (Xfit.' * YfitT);
@@ -80,6 +89,7 @@ YhatRidge5kTest = (priorsTest.' * Wridge5k).';
 YhatRidge30kTest = (priorsTest.' * Wridge30k).';
 
 % Eigendecomposition for gamma 1.0, shared across the sweep.
+% This part breaks the gene network into its basic patterns once, so all four fits can share them.
 [Vgated, lamGated] = compute_tissue_eigendecomp(data.A, data.baseline, 1.0);
 
 cellCheck = data.cellIdx(checkIdx);
@@ -97,6 +107,7 @@ score_and_print('Ridge-5k', YhatRidge5kTest, Ytest);
 score_and_print('Ridge-30k', YhatRidge30kTest, Ytest);
 
 % Sweep lambdaCorr for Gated grid.
+% This part runs the Gated fit once for each strength of the new penalty and scores each one on the check group and the held out organ.
 for li = 1:numel(lambdaCorrValues)
     lc = lambdaCorrValues(li);
     fprintf('\n=== lambdaCorr %.2f ===\n', lc);
@@ -120,6 +131,7 @@ end
 fprintf('\nDone. Compare r_all and precision across lambdaCorr values.\n');
 
 % Prints one setting's MSE, RMSE, mean correlation, precision and spread on one line.
+% This small tool prints one row of scores, so the sweep results are easy to read.
 function score_and_print(name, Yhat, Ytrue)
 mse = mean((Yhat(:) - Ytrue(:)).^2);
 rmse = sqrt(mse);
@@ -129,6 +141,7 @@ fprintf('%-18s %8.6f %8.6f %8.4f %8.4f %8.4f\n', name, mse, rmse, mRall, mPrec, 
 end
 
 % Averages the per-experiment correlation and precision across all experiments.
+% This small tool averages the per experiment scores into one number each.
 function [mRall, mPrec] = mean_metrics_diag(Yhat, Ytrue)
 nExp = size(Ytrue, 2);
 rAll = zeros(nExp, 1);
@@ -149,6 +162,7 @@ end
 % by the same for the truth. Below 1 means the predictions are
 % compressed toward the mean; near 1 means the spread matches.
 % Mean predicted spread over mean true spread, near 1 means the spread matches.
+% This small tool measures how wide the guesses spread compared with the true values.
 function ratio = spread_ratio(Yhat, Ytrue)
 nExp = size(Ytrue, 2);
 sHat = zeros(nExp, 1);
@@ -161,6 +175,7 @@ ratio = mean(sHat) / mean(sTrue);
 end
 
 % Pearson correlation between two vectors, with 0 for a flat input.
+% This small tool measures how well two lists of numbers move together.
 function r = pearson_diag(a, b)
 a = a(:);
 b = b(:);

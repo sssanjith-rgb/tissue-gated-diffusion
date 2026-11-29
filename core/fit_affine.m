@@ -1,3 +1,5 @@
+% This file finds one simple stretch and shift that lines predictions up with the truth.
+% It matters because predictions that are squeezed toward the middle get stretched back to their true spread.
 function [a, b] = fit_affine(YhatRef, YRef)
 %FIT_AFFINE Fit a global affine calibration for predictions.
 %   [a, b] = fit_affine(YhatRef, YRef) fits the map
@@ -28,6 +30,7 @@ if vx == 0
     return;
 end
 % Least squares slope and shift from the reference predictions to the truth.
+% The best stretch and shift are worked out from how the predictions and the truth move together.
 a = mean((x - mx) .* (y - my)) / vx;
 b = my - a * mx;
 end

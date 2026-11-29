@@ -1,3 +1,5 @@
+% This file finds the eight numbers that control how far and how strongly the spreading runs.
+% It matters because good values here decide how well the model predicts new organs.
 function [thetaBest, lossBest] = train_diffusion_params(data, trainIdx, priorsTrain, fixedGamma, lambdaLoss)
 %TRAIN_DIFFUSION_PARAMS Diagnose and fit the 8 diffusion parameters.
 %   theta = [gamma, t1, t2, t3, alpha1, alpha2, alpha3, beta].
@@ -8,6 +10,7 @@ function [thetaBest, lossBest] = train_diffusion_params(data, trainIdx, priorsTr
 %   the initial/final objective and optimizer status for each one.
 
 % Defaults.
+% When no gate strength or loss weight is given, the usual values are used instead.
 if nargin < 4 || isempty(fixedGamma)
     fixedGamma = 1.0;
 end
@@ -26,6 +29,7 @@ if size(priorsTrain, 2) ~= numel(trainIdx)
 end
 
 % Deterministic fitting sample.
+% At most two thousand training tests are used for fitting, so the run stays fast and gives the same answer each time.
 maxFitExperiments = 2000;
 if numel(trainIdx) > maxFitExperiments
     samplePositions = unique(round(linspace(1, numel(trainIdx), ...
@@ -40,12 +44,14 @@ Pfit = priorsTrain(:, samplePositions);
 cellFit = data.cellIdx(fitIdx);
 
 % Parameter bounds.
+% Each number is kept inside a safe range, so the spreading times stay positive and the weights stay in bounds.
 tLo = 0.1;
 tHi = 5.0;
 aLo = -5.0;
 aHi = 5.0;
 
 % Three starting points, expressed in natural parameter units.
+% Three different starting guesses are tried, so the search is less likely to get stuck in a poor spot.
 startsNatural = [
     0.5, 1.5, 4.0, 0.5, 0.3, 0.2, 0.3
     0.2, 0.8, 2.0, 0.6, 0.2, 0.3, 0.4
@@ -117,6 +123,7 @@ end
 
 % Composite objective: mean squared error plus cosine-direction penalty.
 % The loss the optimizer sees, built from one candidate parameter vector.
+% This part scores one candidate set of numbers by how far its predictions sit from the truth.
 function loss = diffusion_loss(q, gamma, Vcell, lamCell, ...
     Yfit, Pfit, cellFit, nCells, lambdaLoss, tLo, tHi, aLo, aHi)
 

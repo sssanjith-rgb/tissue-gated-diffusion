@@ -1,3 +1,6 @@
+% This file checks that the three parts of the data were stitched together in the right order.
+% It matters because every later result depends on the rows lining up with the right experiments.
+%
 % verify_stage2_alignment.m
 % Stage 2 alignment check: prints order-sensitive boundary fingerprints
 % of the stitched response matrix, the metadata counts, and the
@@ -19,11 +22,15 @@
 % stitched matrix is the same data as the original single file.
 
 clear; clc;
+% This line wipes the workspace clean, so old numbers cannot mix into this run.
 
 dataDir = '../data_real';
 % Load the real data and check the shapes and values line up.
+% This line loads the real data and makes sure its shape is right before anything is checked.
 data = load_and_validate_data(dataDir);
+% This line loads the real drug response data, so the script has something to work on.
 
+% The lines below print a fingerprint of six rows, so the stitching can be checked against the known values.
 fprintf('\n=== Stage 2 boundary fingerprints (stitched Y, 978 x 69563) ===\n');
 bRows = [1, 326, 327, 652, 653, 978];
 for k = 1:numel(bRows)
@@ -41,6 +48,7 @@ fprintf('\nMetadata rows %d, unique Exp_ID %d, drugs %d, cells %d, organs %d\n',
 % experiments belong to a drug that also appears in another organ
 % (shared-drug, so the prior exists) versus a drug seen only in that
 % organ (unseen-drug, so the prior is a zero vector).
+% This part counts, for each organ, how many test runs come from drugs seen elsewhere and how many come from drugs seen only there.
 [~, drugNum] = ismember(data.drugIDsAll, data.drugIDs);
 drugOrganCount = accumarray([drugNum, data.organIdx], 1, ...
     [numel(data.drugIDs), numel(data.organs)]);

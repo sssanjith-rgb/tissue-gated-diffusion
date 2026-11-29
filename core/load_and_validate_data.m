@@ -1,3 +1,5 @@
+% This file reads the four data files and checks that they fit together before any work starts.
+% It matters because a bad file caught here saves hours of wrong results later.
 function data = load_and_validate_data(dataDir)
 %LOAD_AND_VALIDATE_DATA Load and check the 4 standardized CSV files.
 %   data = load_and_validate_data(dataDir) reads adj_978.csv,
@@ -57,6 +59,7 @@ if nGenes ~= nGenes2
 end
 
 % Check the baseline dimensions.
+% The baseline file must have one row for each gene, so its size is checked next.
 if size(baseline, 1) ~= nGenes
     error('baseline_cells.csv must have %d rows, got %d', ...
         nGenes, size(baseline, 1));
@@ -140,6 +143,7 @@ cellIdx = double(meta.Cell_Idx);
 
 % Cell_Idx is set in both the synthetic generator and real-data
 % preparation as the one-based index into the baseline columns.
+% Each cell line index points to one column of the baseline file, so the order stays fixed.
 organs = unique(organAll, 'stable');
 drugIDs = unique(drugIDsAll, 'stable');
 cellIdxUnique = unique(cellIdx);

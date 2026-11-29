@@ -1,3 +1,5 @@
+% This file runs the same spreading prediction for many experiments at once, grouped by cell line.
+% It matters because doing a whole group at once is much faster than doing one experiment at a time.
 function Yhat = predict_diffusion_batch(P, Vcell, lamCell, cellIdxVec, theta)
 %PREDICT_DIFFUSION_BATCH Batched multi-scale spectral diffusion predictions.
 %   Yhat = predict_diffusion_batch(P, Vcell, lamCell, cellIdxVec, theta)

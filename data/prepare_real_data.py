@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# This file fetches real public drug and gene data and shapes it into four plain tables.
+# Those tables feed the same test as the fake data so real and fake results can be compared.
 """
 prepare_real_data.py
 Fetch real LINCS L1000, DepMap CCLE and STRING v12.0 data and export
@@ -38,6 +40,7 @@ Only numpy, pandas and requests are needed, plus h5py for GCTX files:
 No paid data, no API keys.
 """
 
+# The lines below load the tools this file needs to fetch files and work with tables.
 import argparse
 import os
 import shutil
@@ -47,6 +50,7 @@ import urllib.request
 import numpy as np
 import pandas as pd
 
+# These nine cell lines and their body parts are used in the same order everywhere.
 CELL_LINES = ["A549", "MCF7", "PC3", "HL60", "A375", "HEPG2", "HT29", "HA1E", "NPC"]
 ORGANS = ["Lung", "Breast", "Prostate", "Blood", "Skin", "Liver", "Colon", "Kidney", "Brain"]
 CELL_TO_ORGAN = dict(zip(CELL_LINES, ORGANS))
@@ -87,6 +91,8 @@ def try_download_any(urls, dest):
     return None
 
 
+# This step builds the gene link map from the public STRING protein data.
+# Only strong links are kept and weak ones are dropped.
 def build_string_adjacency(raw_dir, landmark_genes):
     """Build 978 x 978 STRING adjacency, combined_score >= 700, weights in [0, 1]."""
     links_path = os.path.join(raw_dir, "9606.protein.links.v12.0.txt.gz")
@@ -233,6 +239,8 @@ def npc_dmso_baseline(gctx_path, landmark_genes, entrez_to_symbol):
         return vec
 
 
+# This step builds the resting gene levels for each cell line from the public DepMap data.
+# Each line is scaled the same way so the lines can be compared.
 def build_baseline_ccle(raw_dir, landmark_genes, npc_fallback=None):
     """Build 978 x C baseline from DepMap CCLE TPM log1p, min-max per cell line."""
     ccle_path = os.path.join(raw_dir, "OmicsExpressionProteinCodingGenesTPMLogp1.csv")
@@ -352,6 +360,8 @@ def build_baseline_ccle(raw_dir, landmark_genes, npc_fallback=None):
     return baseline
 
 
+# This step reads the list of 978 genes from a LINCS drug data file.
+# It turns the file gene codes into gene names the rest of the script can use.
 def parse_gctx_landmark_genes(gctx_path):
     """Read gene symbols (row ids) from a LINCS Level 5 GCTX file.
 
@@ -436,6 +446,7 @@ def main():
     os.makedirs(args.raw, exist_ok=True)
 
     # 1. Landmark genes: prefer an explicit list, else read them from the GCTX file.
+# This step gets the list of 978 genes that every other step will use.
     if args.landmark_genes:
         with open(args.landmark_genes) as fh:
             landmark_genes = [line.strip() for line in fh if line.strip()]
@@ -454,6 +465,8 @@ def main():
     print(f"Landmark genes: {len(landmark_genes)}, first 5 are {landmark_genes[:5]}")
 
     # 2. STRING adjacency and 3. CCLE baseline are built in memory
+# This step builds the gene map and the resting levels in memory first.
+# Nothing is saved yet so a later failure cannot leave half finished files behind.
     # first. Nothing is written yet, so a failure in the LINCS step
     # cannot leave a partial pair of files that look complete.
     adj = build_string_adjacency(args.raw, landmark_genes)
@@ -473,6 +486,8 @@ def main():
     baseline = build_baseline_ccle(args.raw, landmark_genes, npc_fallback=npc_fallback)
 
     # 4. LINCS perturbation responses.
+# This step builds the drug response tables from the LINCS data.
+# It is the last piece needed before anything is saved.
     # The Level 5 GCTX carries no pert_id or cell_id column metadata,
     # so load_lincs_gctx_signatures parses the COL/id strings and maps
     # the Entrez row ids to symbols through the CCLE header. The

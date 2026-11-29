@@ -1,3 +1,5 @@
+% This file finishes the nine body part test without running the models again.
+% It reads the saved results and turns them into a ranked list and four tables for the paper.
 % finalize_nine_organ_benchmark.m
 % Finalise the full 9-organ benchmark WITHOUT refitting.
 % Loads octave/results/benchmark_full.mat (all 9 folds, saved before the
@@ -9,12 +11,15 @@
 % Saves benchmark_results.csv, benchmark_results_cohorts.csv,
 % benchmark_per_experiment.csv and benchmark_wilcoxon.csv to ../results/.
 
+% This step loads the saved nine fold results so nothing needs to be run again.
 load(fullfile('..', 'results', 'benchmark_full.mat'));
 nFolds = numel(evalOrgans);
 nModels = numel(modelNames);
 fprintf('\nLoaded benchmark_full.mat: %d folds, %d models.\n', nFolds, nModels);
 
 % ---- Mean across the 9 organs, model leaderboard, composite ranking ----
+% This step averages the scores across all nine body parts and ranks the models.
+% The top model is the one with the best combined score.
 % Composite per model = mean r_deg50 + mean r_all - mean MSE / mean Ridge MSE.
 % Higher is better. The model selector ranks by composite and by each metric.
 fprintf('\n=== FULL 9-ORGAN BENCHMARK LEADERBOARD (mean across all 9 folds) ===\n');
@@ -44,6 +49,7 @@ else
 end
 
 % ---- Per-organ breakdown (All cohort) ----
+% This step prints the scores body part by body part so hard parts stand out.
 fprintf('\n=== Per-organ test r_deg50 (All cohort) ===\n');
 fprintf('%-10s', 'Organ');
 for mi = 1:nModels
@@ -90,6 +96,8 @@ for mi = 1:nModels
 end
 
 % ---- Wilcoxon signed-rank p-values (each model vs Ridge) ----
+% This step checks if each model truly beats the simple baseline or if the gap could be chance.
+% It pairs the scores experiment by experiment before it compares them.
 % Paired by experiment: per-experiment r_all and MSE, concatenated across
 % all 9 folds. signrank tests whether the median paired difference is 0.
 fprintf('\n=== Wilcoxon signed-rank p-values vs Ridge (per-experiment, all 9 folds) ===\n');
@@ -107,6 +115,7 @@ for mi = 2:nModels
 end
 
 % ---- Write CSVs ----
+% This step writes the results into plain tables that the paper and the figures can read.
 % benchmark_results.csv: one row per model, mean across the 9 folds (All).
 T = table(modelNames', mMSE', mRall', mRdeg', mPrec', mSpr', comp', ...
     'VariableNames', {'Model', 'MSE', 'r_all', 'r_deg50', 'prec20', 'spread', 'composite'});

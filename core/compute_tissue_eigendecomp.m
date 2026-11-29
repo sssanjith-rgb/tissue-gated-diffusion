@@ -1,3 +1,5 @@
+% This file turns each tissue wiring map into a set of patterns that spreading can use.
+% It matters because these patterns let the model spread a drug guess along the gene wiring of each tissue.
 function [Vcell, lamCell] = compute_tissue_eigendecomp(A, baseline, gamma)
 %COMPUTE_TISSUE_EIGENDECOMP Eigendecomposition of the gated Laplacian.
 %   [Vcell, lamCell] = compute_tissue_eigendecomp(A, baseline, gamma)
@@ -62,9 +64,11 @@ for c = 1:nCells
     Lc = eye(nGenes) - Dm12 * Wc * Dm12;
 
     % Enforce strict symmetry against floating-point roundoff
+    % The map is made exactly symmetric first so tiny rounding errors do not break the next step.
     Lc = (Lc + Lc.') / 2;
 
     % Compute eigendecomposition and cast to real
+    % The patterns and their strengths are then worked out and kept as real numbers.
     [V, D] = eig(Lc);
     Vcell{c} = real(V);
     lamCell{c} = real(diag(D));

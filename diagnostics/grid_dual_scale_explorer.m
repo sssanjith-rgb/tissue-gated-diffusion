@@ -1,3 +1,5 @@
+% This file tries 18 mixes of Ridge and two network guesses on two fresh organs.
+% It matters because it hunts for one mix that lifts the top gene score past 0.70 without making errors worse.
 % grid_dual_scale_explorer.m
 % Phase 5 Path B3: Multi-Combination Grid Search & Unified V3-B Optimization.
 % Randomized 2-organ validation.
@@ -56,6 +58,8 @@ dataDir = '../data_real';
 data = load_and_validate_data(dataDir);
 nGenes = data.nGenes;
 
+% This part picks two fresh held out organs at random for this run.
+% Fresh organs stop the search from tuning itself to organs it has already seen.
 % ---- 2-organ selection: always fresh random folds ----
 % B3 draws two fresh held-out organs every run (never reuses Path A or
 % Path B folds), so the champion is selected on unseen folds.
@@ -68,6 +72,8 @@ fprintf('Fresh random held-out organs: %s (index %d) and %s (index %d).\n', ...
     data.organs{evalOrgans(2)}, evalOrgans(2));
 fprintf('Target: test r_deg50 over 0.70 AND strong r_all, without MSE blowup.\n');
 
+% This part lists what files sit in the data folder and what columns the list of cases has.
+% It also notes that no drug detail tables exist so the prior must come from the mean instead.
 % ---- Metadata audit: what lives in ../data_real/ ----
 fprintf('\n=== Metadata audit: ../data_real/ ===\n');
 dlist = dir(fullfile('..', 'data_real'));
@@ -83,12 +89,16 @@ fprintf('metadata.csv columns: %s\n', hdrLine);
 fprintf('No drug-target, MoA, SMILES, dose, or time tables exist in ../data_real/.\n');
 fprintf('Rank 2 therefore uses a graph-diffused mean prior, not per-drug features.\n');
 
+% This part works out the network shapes once and saves them to a file.
+% Saving them once means later steps can reuse them without doing the slow work again.
 % ---- Tissue eigendecomposition once (gamma 1.0), cached to disk ----
 fprintf('\n--- Computing tissue eigendecomposition (gamma 1.0) ---\n');
 [Vgated, lamGated] = compute_tissue_eigendecomp(data.A, data.baseline, 1.0);
 save(fullfile('..', 'results', 'eigCache.mat'), 'Vgated', 'lamGated');
 fprintf('Saved eigendecomposition to ../results/eigCache.mat\n');
 
+% This part sets the 18 mixes to try with their balance and strength values.
+% It also sets the two time scales for the network guess and the rule that weights stay between zero and one.
 % ---- Grid hyperparameters ----
 lambdaRidge = 10;
 lambdaLoss = 0.5;
@@ -115,6 +125,8 @@ fprintf('Grid: %d combinations (alpha %s, lambda_stack %s, 2 timescale pairs).\n
     nGrid, mat2str(alphaVals), mat2str(lambdaStackVals));
 fprintf('Spread calibration lambda_var = %.1f, weight bounds 0 <= w <= 1, sum(w) <= 1.\n', lambdaVarSpread);
 
+% This part sets up empty tables to hold the scores for every mix on both folds.
+% Empty tables keep the scores tidy so the best mix can be picked at the end.
 % ---- Per-fold results store ----
 foldResults = struct();
 % gridTest(fold, combo): mean test metrics per combination.
@@ -125,6 +137,8 @@ gridTestPrec = zeros(2, nGrid);
 gridTestSpread = zeros(2, nGrid);
 gridID = cell(1, nGrid);
 
+% This part runs the whole search once for each of the two held out organs.
+% Each fold gets its own fair start and its own scores.
 for fi = 1:2
     heldOut = evalOrgans(fi);
     fprintf('\n########## FOLD %d of 2: held-out %s (index %d) ##########\n', ...
@@ -141,6 +155,8 @@ for fi = 1:2
     cellTrain = data.cellIdx(trainIdx);
     cellTest = data.cellIdx(testIdx);
 
+% This part picks a small fit set and a separate check set that do not overlap.
+% Keeping them apart stops the check from flattering a guess that already saw those rows.
     % Fit sample and check set, mirroring run_fused_stacker_baseline.m
     % so the check set is disjoint from the diffusion fit sample.
     if numel(trainIdx) > maxFit
@@ -165,6 +181,8 @@ for fi = 1:2
         fprintf('WARNING: test set has only %d experiments; fold metrics will be noisy.\n', numel(testIdx));
     end
 
+% This part marks each test and check case by whether its drug was seen in another organ.
+% That split shows if a guess works for new drugs as well as for known ones.
     % Cohort labels (Shared-Drug vs Unseen-Drug) for test and check sets.
     [~, drugNum] = ismember(data.drugIDsAll, data.drugIDs);
     drugOrganCount = accumarray([drugNum, data.organIdx], 1, ...
@@ -182,6 +200,8 @@ for fi = 1:2
     fprintf('Check set: %d experiments, %d Shared-Drug, %d Unseen-Drug.\n', ...
         numel(checkPos), sum(isSharedCheck), sum(~isSharedCheck));
 
+% This part gives every case with no starting guess a filled in start from the average case.
+% It spreads that average through the gene network so new drugs do not start from zero.
     % ---- Rank 2: graph-diffused mean prior for unseen drugs ----
     meanPrior = mean(priorsTrain, 2);
     diffPriorCell = zeros(nGenes, data.nCells);
@@ -213,6 +233,8 @@ for fi = 1:2
     fprintf('Rank 2: zero priors replaced by diffused mean prior: train %d, check %d, test %d experiments.\n', ...
         sum(isZeroTrain), sum(isZeroCheck), sum(isZeroTest));
 
+% This part fits the plain Ridge guess on the plain starting guesses for a fair base line.
+% It also fits a Ridge guess that never saw the check set for learning the mix.
     % ---- Baselines on ORIGINAL priors (Phase 4, for a fair comparison) ----
     Xtrain = priorsTrain.';
     YtrainT = Ytrain.';
@@ -226,6 +248,8 @@ for fi = 1:2
     WridgeOOF = (Xoof.' * Xoof + lambdaRidge * eye(nGenes)) \ (Xoof.' * YoofT);
     YhatRidgeOOFCheck = (Pcheck.' * WridgeOOF).';
 
+% This part fits the plain network guess on the plain starting guesses.
+% It is the network half that the stacker will mix with Ridge.
     fprintf('\n--- Fitting standard Gated grid (gamma 1.0, original priors) ---\n');
     [thetaGated, lossGated] = train_diffusion_params(data, trainIdx, priorsTrain, 1.0, lambdaLoss, 'grid', tGrid, 400, 1200, lambdaVarGated, lambdaCorr, maxFit);
     fprintf('\nStandard Gated fit objective: %.6f\n', lossGated);
@@ -235,6 +259,8 @@ for fi = 1:2
     YhatGatedCheck = predict_diffusion_batch(Pcheck, Vgated, lamGated, cellCheck, thetaGated);
     YhatGatedTest = predict_diffusion_batch(priorsTest, Vgated, lamGated, cellTest, thetaGated);
 
+% This part learns the older two guess mix on the check set for reference.
+% It gives a known blend to beat on the same two folds.
     % ---- V2 Stacked Ridge + Gated Diffusion (baseline, original priors) ----
     fprintf('\n--- V2: Out-of-Fold Stacked Ridge + Gated (original priors) ---\n');
     w1v = zeros(nGenes, 1);
@@ -256,6 +282,8 @@ for fi = 1:2
     YhatStackedCheck = w1v .* YhatRidgeOOFCheck + w2v .* YhatGatedCheck + bv;
     YhatStackedTest = w1v .* YhatRidgeTest + w2v .* YhatGatedTest + bv;
 
+% This part fits Ridge again on the filled in starting guesses.
+% The filled in starts let Ridge make a guess even for new drugs.
     % ---- Rank-2 Ridge (full and out-of-fold) ----
     XtrainR2 = priorsTrainR2.';
     WridgeFullR2 = (XtrainR2.' * XtrainR2 + lambdaRidge * eye(nGenes)) \ (XtrainR2.' * YtrainT);
@@ -265,6 +293,8 @@ for fi = 1:2
     WridgeOOFR2 = (XoofR2.' * XoofR2 + lambdaRidge * eye(nGenes)) \ (XoofR2.' * YoofT);
     YhatRidgeOOFCheckR2 = (PcheckR2.' * WridgeOOFR2).';
 
+% This part makes pure network guesses at three time scales on the filled in starts.
+% Those pure guesses show which time scale helps most before they are mixed.
     % ---- B3: three pure diffusions (Rank-2 priors) ----
     % t = 0.5 (local), t = 1.5 (intermediate), t = 2.0 (intermediate).
     % Pair 1 uses (0.5, 1.5); Pair 2 uses (0.5, 2.0). t = 4.0 is dropped.
@@ -280,6 +310,8 @@ for fi = 1:2
     [~, rD20c, ~, ~, ~] = metrics_breakthrough(YhatD20Check, Ycheck);
     fprintf('Diffusion alone, check r_all: t=0.5 %.4f, t=1.5 %.4f, t=2.0 %.4f.\n', rD05c, rD15c, rD20c);
 
+% This part tries all 18 mixes and scores each one on the check set and the test set.
+% It prints each mix as it goes so the best ones can be seen right away.
     % ---- B3 grid search: 18 combinations ----
     fprintf('\n--- B3 grid search: %d combinations ---\n', nGrid);
     gridW = zeros(nGrid, 4);  % mean [w1, w2, w3, b] per combination
@@ -320,6 +352,8 @@ for fi = 1:2
         end
     end
 
+% This part ranks all 18 mixes on this fold by one combined score.
+% The combined score rewards top gene match and overall match while punishing larger errors.
     % ---- Per-fold test leaderboard (composite score) ----
     % Composite = r_deg50 + r_all - Normalized MSE, where Normalized MSE
     % is the test MSE divided by the Full Ridge test MSE on this fold
@@ -343,6 +377,8 @@ for fi = 1:2
             gridTestPrec(fi, c), gridTestSpread(fi, c), compFold(c), flag);
     end
 
+% This part saves this fold scores and weights into the results store.
+% Saving each fold keeps the two folds separate until they are averaged at the end.
     % ---- Store this fold ----
     foldResults(fi).organ = data.organs{heldOut};
     foldResults(fi).heldOut = heldOut;
@@ -382,6 +418,8 @@ for fi = 1:2
         YhatD05Test YhatD15Test YhatD20Test;
 end
 
+% This part saves the whole grid search to a file.
+% Saving it keeps the scores and the best mix ready to check again later.
 % ---- Save ----
 savePath = fullfile('..', 'results', 'path_b3_grid.mat');
 save(savePath, 'foldResults', 'evalOrgans', 'alphaVals', 'lambdaStackVals', ...
@@ -389,6 +427,8 @@ save(savePath, 'foldResults', 'evalOrgans', 'alphaVals', 'lambdaStackVals', ...
     'gridTestRdeg', 'gridTestPrec', 'gridTestSpread');
 fprintf('\nSaved B3 grid workspace to %s\n', savePath);
 
+% This part averages the scores across both folds and ranks the mixes again.
+% The average rank picks the mix that works on both organs and not just on one.
 % ---- Combined leaderboard: mean across both folds ----
 meanMSE = mean(gridTestMSE, 1);
 meanRall = mean(gridTestRall, 1);
@@ -424,6 +464,8 @@ for r = 1:nGrid
         meanPrec(c), meanSpr(c), compMean(c), flag);
 end
 
+% This part picks the top ranked mix and prints how it compares with Ridge and with the older blend.
+% It also says plainly if that mix reached the 0.70 top gene target.
 % ---- Champion selection ----
 champ = rankMean(1);
 fprintf('\n=== CHAMPION: %s ===\n', gridID{champ});
@@ -446,6 +488,8 @@ else
     fprintf('No combination crosses 0.70 on mean test r_deg50; the target is not yet reached.\n');
 end
 
+% This part states that the full nine organ test stays locked and was not run here.
+% It points to fresh folds as the next check before any full test.
 % ---- Gating verdict (no benchmark is run here) ----
 fprintf('\n=== Gating verdict: Path B3 ===\n');
 fprintf('The full 9-organ benchmark stays gated until Sanjith says to run it.\n');
@@ -456,6 +500,8 @@ fprintf('\nDone.\n');
 
 % ================= Local functions =================
 
+% This helper learns one bounded mix of Ridge and two network guesses for each gene.
+% It keeps every weight between zero and one and pulls back any guess that spreads too wide.
 function [w1, w2, w3, b] = fit_b3_stacker(Ar, Bd, Cd, Yt, alpha, lambdaStack, lambdaVarSpread)
 % FIT_B3_STACKER Bounded 3-input stacker with multitask alpha weighting (Path B3).
 %   Ar, Bd, Cd  nGenes x n check predictions (Ridge OOF Rank-2,
@@ -500,6 +546,8 @@ C22 = a.*f - cc.*cc; C23 = bb.*cc - a.*ee; C33 = a.*d - bb.*bb;
 w1 = (C11.*h1 + C12.*h2 + C13.*h3) ./ detM;
 w2 = (C12.*h1 + C22.*h2 + C23.*h3) ./ detM;
 w3 = (C13.*h1 + C23.*h2 + C33.*h3) ./ detM;
+% This part refits any gene whose mix came out below zero.
+% A mix below zero would pull the guess the wrong way so it is fixed here.
 % Non-negativity: refit violating genes with lsqnonneg.
 bad = (w1 < 0) | (w2 < 0) | (w3 < 0);
 if any(bad)
@@ -516,6 +564,8 @@ if any(bad)
         w1(g) = wg(1); w2(g) = wg(2); w3(g) = wg(3);
     end
 end
+% This part clips every weight to stay between zero and one and keeps their sum at one or less.
+% Those limits stop one guess from taking over the whole blend.
 % Strict bounds: 0 <= w <= 1, and sum(w) <= 1.
 w1 = min(max(w1, 0), 1);
 w2 = min(max(w2, 0), 1);
@@ -528,6 +578,8 @@ if any(over)
     w3(over) = w3(over) ./ sumW3(over);
 end
 b = ym - (w1.*am + w2.*bm + w3.*cm);
+% This part shrinks the mix for any gene whose fitted guesses spread too wide.
+% Pulling wide guesses back keeps the blend from overstating how much genes move.
 % Spread calibration: shrink any gene whose fitted spread exceeds 1.
 if lambdaVarSpread > 0
     YhatFit = w1.*Ar + w2.*Bd + w3.*Cd + b;

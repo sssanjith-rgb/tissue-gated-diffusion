@@ -1,3 +1,5 @@
+% This file spreads a starting drug guess along the gene wiring of one tissue to make a prediction.
+% It matters because spreading the guess this way is the heart of the whole model.
 function yhat = predict_diffusion(prior, V, lam, theta)
 %PREDICT_DIFFUSION Multi-scale spectral graph heat diffusion prediction.
 %   yhat = predict_diffusion(prior, V, lam, theta) returns

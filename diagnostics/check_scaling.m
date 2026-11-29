@@ -1,3 +1,5 @@
+% This file asks if giving the network guess more training rows helps it catch up with Ridge.
+% It matters because more rows cost more time so we need to know if they are worth it.
 % Phase 2 Final Push Step 3: Stratified sample-size scaling diagnostic.
 % Tests whether fitting diffusion on more training rows closes the gap
 % to Ridge. Fits Gated grid (gamma 1.0) at 5k, 15k, and 30k fit samples
@@ -20,6 +22,8 @@ lambdaCorr = 0.0;
 fprintf('Scaling diagnostic: Gated grid at fit samples %s, held-out Skin.\n', ...
     mat2str(sampleSizes));
 
+% This part loads the real data and splits it into Skin test cases and all other training cases.
+% It also builds the fair starting guesses for this fold.
 data = load_and_validate_data(dataDir);
 testIdx = find(data.organIdx == heldOut);
 trainIdx = find(data.organIdx ~= heldOut);
@@ -32,6 +36,8 @@ nTrain = numel(trainIdx);
 fprintf('Training experiments: %d; test experiments: %d.\n', ...
     nTrain, numel(testIdx));
 
+% This part picks one fixed check set that stays apart from even the largest fit sample.
+% One fixed check set lets every sample size be judged on the same cases.
 % One fixed check set, disjoint from the LARGEST fit sample (30k), so
 % the same check set scores every sample size.
 maxK = max(sampleSizes);
@@ -48,9 +54,13 @@ fprintf('Check set: %d experiments, disjoint from all fit samples.\n', ...
 cellCheck = data.cellIdx(checkIdx);
 cellTest = data.cellIdx(testIdx);
 
+% This part gets the network shapes ready once for the network guess.
+% Sharing them across sample sizes keeps the test clean and saves time.
 % Eigendecomposition for Gated (gamma 1.0), shared across sample sizes.
 [Vgated, lamGated] = compute_tissue_eigendecomp(data.A, data.baseline, 1.0);
 
+% This part scores the plain starting guess with no fitting at all.
+% It is the lowest bar that any fitted guess should beat.
 % Mean baseline (the prior itself is the prediction).
 YhatMeanCheck = Pcheck;
 YhatMeanTest = priorsTest;
@@ -61,6 +71,8 @@ fprintf('Mean check: MSE %.6f r_all %.4f prec20 %.4f spread %.4f\n', ...
 fprintf('Mean test : MSE %.6f r_all %.4f prec20 %.4f spread %.4f\n', ...
     mseT, rT, pT, sT);
 
+% This part loops through the three sample sizes and fits Ridge and the network guess at each one.
+% Going size by size shows how the gap between them changes as rows are added.
 % Ridge and Gated at each sample size.
 for s = 1:numel(sampleSizes)
     k = sampleSizes(s);
@@ -100,6 +112,8 @@ for s = 1:numel(sampleSizes)
         round(k/1000), mseT, rT, pT, sT);
 end
 
+% This part fits Ridge on every training row for a final reference point.
+% It shows the best Ridge can do when it sees all the rows.
 % Ridge full (all training rows).
 Xfull = priorsTrain.';
 YfullT = data.Y(:, trainIdx).';
@@ -115,6 +129,8 @@ fprintf('Ridge-full test : MSE %.6f r_all %.4f prec20 %.4f spread %.4f\n', ...
 
 fprintf('\nDone. Compare Gated r_all and precision across fit samples.\n');
 
+% This helper works out the error and match scores for one set of guesses.
+% It looks at each case in turn and then averages the scores across all cases.
 function [mse, rAll, prec20, spread] = score_predictions(Yhat, Y)
     % MSE, mean per-experiment Pearson, mean precision@20, spread ratio.
     err = Yhat - Y;
@@ -141,6 +157,8 @@ function [mse, rAll, prec20, spread] = score_predictions(Yhat, Y)
     spread = mean(stds) / mean(stdsT);
 end
 
+% This helper works out how well two lists of numbers move together.
+% It gives zero when one list is flat and has no ups and downs to match.
 % Pearson correlation between two vectors, with 0 for a flat input.
 function r = pearson_r(x, y)
     x = x(:); y = y(:);

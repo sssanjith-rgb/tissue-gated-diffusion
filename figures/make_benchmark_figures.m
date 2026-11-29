@@ -1,3 +1,5 @@
+% This file turns the test results into four pictures that show which model did best.
+% The pictures make the scores easy to see at a glance instead of reading rows of numbers.
 % make_benchmark_figures.m
 % Figures for the full 9-organ benchmark, from the CSVs in ../results/.
 % Reads benchmark_results.csv (mean across 9 organs) and
@@ -9,6 +11,8 @@
 % Figure 4: unseen-drug test r_deg50 by model (bars).
 % MATLAB only. No Google Drive.
 
+% This step reads the two result tables and puts the models in best first order.
+% The order stays the same in every picture so the pictures can be compared.
 resDir = fullfile('..', 'results');
 T = readtable(fullfile(resDir, 'benchmark_results.csv'));
 TC = readtable(fullfile(resDir, 'benchmark_results_cohorts.csv'));
@@ -46,6 +50,8 @@ close(fig1);
 fprintf('Wrote fig1_mean_correlation.png\n');
 
 % ---- Figure 2: mean MSE by model ----
+% This picture shows the average error for each model.
+% Shorter bars are better here because less error means closer guesses.
 fig2 = figure('Visible', 'off', 'Position', [100 100 1000 600]);
 bar(mMSE, 'FaceColor', [0.8392 0.1529 0.1569]);
 set(gca, 'XTickLabel', models, 'FontSize', 14);
@@ -85,6 +91,8 @@ close(fig3);
 fprintf('Wrote fig3_per_organ_rdeg50.png\n');
 
 % ---- Figure 4: unseen-drug test r_deg50 by model ----
+% This picture shows how each model did on drugs it had never seen before.
+% It is the hardest test because the model gets no past example to lean on.
 rdegUn = zeros(1, nM);
 for mi = 1:nM
     rows = strcmp(TC.Model, models{mi}) & strcmp(TC.Cohort, 'Unseen');

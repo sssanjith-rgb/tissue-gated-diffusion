@@ -1,3 +1,5 @@
+% This file adds the project folders to the search path so MATLAB can find every helper by name.
+% It matters because without this step the scripts cannot call the core functions at all.
 % setup_project_paths.m
 % Run once per MATLAB session (or add to startup) so the organized layout
 % works: the diagnostic and benchmark scripts call the core functions by

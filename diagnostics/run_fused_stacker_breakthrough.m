@@ -1,3 +1,6 @@
+% This file tests three upgrades at once on two fresh organs to see if they beat V2.
+% It matters because it was the first big jump past the older models.
+%
 % run_fused_stacker_breakthrough.m
 % Phase 4 Breakthrough: Randomized 2-Organ Validation, Context-Conditioned
 % Graph-Laplacian Ridge and Non-Negative Stacked Diffusion.
@@ -68,12 +71,15 @@
 %   Breakthrough test predictions with the test truth).
 
 clear; clc;
+% This line wipes the workspace clean, so old numbers cannot mix into this run.
 
 dataDir = '../data_real';
 data = load_and_validate_data(dataDir);
+% This line loads the real drug response data, so the script has something to work on.
 nGenes = data.nGenes;
 
 % ---- Randomized 2-organ selection ----
+% This part picks two organs at random to hold out for testing, so the scores come from fresh data.
 rng('shuffle');
 evalOrgans = randperm(numel(data.organs), 2);
 fprintf('\n=== Phase 4 Breakthrough: randomized 2-organ validation ===\n');
@@ -83,6 +89,7 @@ fprintf('Randomly selected held-out organs: %s (index %d) and %s (index %d).\n',
 fprintf('Target: r_all over 0.7, with r_deg50 (diagnostic) as the high-signal metric.\n');
 
 % ---- Metadata audit: what lives in ../data_real/ ----
+% This part lists what data files are on hand, so the script knows what it can use.
 fprintf('\n=== Metadata audit: ../data_real/ ===\n');
 dlist = dir(fullfile('..', 'data_real'));
 for k = 1:numel(dlist)
@@ -98,12 +105,14 @@ fprintf('No drug-target, MoA, SMILES, dose, or time tables exist in ../data_real
 fprintf('Rank 2 therefore uses a graph-diffused mean prior, not per-drug features.\n');
 
 % ---- Tissue eigendecomposition once (gamma 1.0), cached to disk ----
+% This part breaks the gene network into its basic patterns once and saves them, so later steps can reuse them without redoing the slow math.
 fprintf('\n--- Computing tissue eigendecomposition (gamma 1.0) ---\n');
 [Vgated, lamGated] = compute_tissue_eigendecomp(data.A, data.baseline, 1.0);
 save(fullfile('..', 'results', 'eigCache.mat'), 'Vgated', 'lamGated');
 fprintf('Saved eigendecomposition to ../results/eigCache.mat\n');
 
 % ---- Gene degrees, hub mask, and the STRING Laplacian ----
+% This part counts how many links each gene has in the network and marks the busiest genes, so the later steps can treat them apart.
 deg = sum(data.A, 2);
 dNorm = deg / max(deg);
 hubThresh = prctile(deg, 75);
@@ -119,6 +128,7 @@ Lgraph = (Lgraph + Lgraph.') / 2;
 fprintf('Symmetric normalized Laplacian built from adj_978.csv (eigenvalues in [0, 2]).\n');
 
 % ---- Hyperparameters ----
+% This part sets the fixed numbers that steer the fitting, so the rest of the script uses the same settings.
 lambdaRidge = 10;
 lambdaLoss = 0.5;
 maxFit = 5000;
@@ -132,9 +142,11 @@ lambda2Vals = [10, 1000];
 diffuseT = 1.0;
 
 % ---- Per-fold results store ----
+% This part makes an empty box to hold the scores from each organ, so nothing is lost as the loop runs.
 % One row of results per fold, filled in as the loop runs.
 foldResults = struct();
 
+% The loop below runs once for each held out organ, so each organ gets its own test.
 for fi = 1:2
     heldOut = evalOrgans(fi);
     fprintf('\n########## FOLD %d of 2: held-out %s (index %d) ##########\n', ...
@@ -142,6 +154,7 @@ for fi = 1:2
     testIdx = find(data.organIdx == heldOut);
     trainIdx = find(data.organIdx ~= heldOut);
 % Build the leakage-free prior for this fold, then score every model on it.
+% This line builds the starting guesses for this organ using training data only, so the test stays honest.
     priorsFold = compute_fold_priors(data, heldOut);
     priorsTrain = priorsFold(:, trainIdx);
     priorsTest = priorsFold(:, testIdx);
@@ -153,6 +166,7 @@ for fi = 1:2
 
     % Fit sample and check set, mirroring run_fused_stacker_baseline.m
     % so the check set is disjoint from the diffusion fit sample.
+    % This part splits the training data into a group for fitting and a group for checking, so the check scores stay honest.
     if numel(trainIdx) > maxFit
         samplePositions = unique(round(linspace(1, numel(trainIdx), maxFit)));
     else
@@ -176,6 +190,7 @@ for fi = 1:2
     end
 
     % Cohort labels (Shared-Drug vs Unseen-Drug) for test and check sets.
+    % This part marks each test run as one where the drug was seen in another organ or one where it was not, so the scores can be split both ways.
     [~, drugNum] = ismember(data.drugIDsAll, data.drugIDs);
     drugOrganCount = accumarray([drugNum, data.organIdx], 1, ...
         [numel(data.drugIDs), numel(data.organs)]);
@@ -193,6 +208,8 @@ for fi = 1:2
         numel(checkPos), sum(isSharedCheck), sum(~isSharedCheck));
 
     % ---- Rank 2: graph-diffused mean prior for unseen drugs ----
+    % This part gives new drugs a starting guess built from the average of known drugs, spread along the gene network.
+    % It is needed because a new drug starts with no data of its own.
     % Mean prior profile from training experiments only (leakage-free).
     meanPrior = mean(priorsTrain, 2);
     % Diffuse it once per cell line through that cell line tissue-gated graph.
@@ -230,6 +247,7 @@ for fi = 1:2
         norm(diffPriorCell(:, cellTest(1))), norm(meanPrior));
 
     % ---- Full Ridge (baseline anchor, original priors) ----
+    % This part fits the simple Ridge model on the plain starting data, so it sets the bar the other models must beat.
     Xtrain = priorsTrain.';
     YtrainT = Ytrain.';
     WridgeFull = (Xtrain.' * Xtrain + lambdaRidge * eye(nGenes)) \ (Xtrain.' * YtrainT);
@@ -237,6 +255,7 @@ for fi = 1:2
     YhatRidgeTest = (priorsTest.' * WridgeFull).';
 
     % ---- Out-of-fold Ridge for the V2 check set (original priors) ----
+    % This part fits a second Ridge model that never saw the check group, so its check scores are honest.
     oofPos = setdiff(allPos, checkPos);
     Xoof = priorsTrain(:, oofPos).';
     YoofT = data.Y(:, trainIdx(oofPos)).';
@@ -244,6 +263,7 @@ for fi = 1:2
     YhatRidgeOOFCheck = (Pcheck.' * WridgeOOF).';
 
     % ---- Standard Gated diffusion (gamma 1.0, grid mode, original priors) ----
+    % This part fits the Gated model on the plain starting data, which spreads each guess along the gene network.
     fprintf('\n--- Fitting standard Gated grid (gamma 1.0) ---\n');
     [thetaGated, lossGated] = train_diffusion_params(data, trainIdx, priorsTrain, 1.0, lambdaLoss, 'grid', tGrid, 400, 1200, lambdaVar, lambdaCorr, maxFit);
     fprintf('\nStandard Gated fit objective: %.6f\n', lossGated);
@@ -257,6 +277,7 @@ for fi = 1:2
     YhatGatedTestR2 = predict_diffusion_batch(priorsTestR2, Vgated, lamGated, cellTest, thetaGated);
 
     % ---- V2 Stacked Ridge + Gated Diffusion (baseline, original priors) ----
+    % This part rebuilds the V2 model the same way as before, so its score can be compared side by side.
     % Identical to run_fused_stacker_baseline.m, so V2 reproduces exactly.
     fprintf('\n--- V2: Out-of-Fold Stacked Ridge + Gated ---\n');
     w1v = zeros(nGenes, 1);
@@ -279,6 +300,7 @@ for fi = 1:2
     YhatStackedTest = w1v .* YhatRidgeTest + w2v .* YhatGatedTest + bv;
 
     % ---- Rank 1: Graph-Laplacian Ridge (Rank 2 priors, full training set) ----
+    % This part fits a Ridge model that also uses the gene network and the cell type, and it checks its own math on a small slice first.
     fprintf('\n--- Rank 1: Graph-Laplacian Ridge (block Gram + self-check) ---\n');
     [Gfull, Hfull] = block_gram(priorsTrainR2, Ytrain, cellTrain, data.baseline);
     % Self-check: block Gram vs direct Gram on a 300-experiment subset.
@@ -338,6 +360,7 @@ for fi = 1:2
     YhatGraphTest = predict_graph_ridge(bestWfull, priorsTestR2, cellTest, data.baseline);
 
     % ---- Rank 3: Non-negative hub-interaction stacker ----
+    % This part blends the graph Ridge and Gated guesses into one final guess, with an extra weight for the busiest genes.
     fprintf('\n--- Rank 3: Non-negative hub-interaction stacker (lambda_stack %.1f) ---\n', lambdaStackB);
     [w1b, w2b, w3b, bBreak] = fit_breakthrough_stacker(YhatGraphCheck, YhatGatedCheckR2, Ycheck, hubMask, lambdaStackB);
     fprintf('Breakthrough weights: mean w1 %.4f, mean w2 %.4f, mean w3 %.4f, mean b %.4f.\n', ...
@@ -352,6 +375,7 @@ for fi = 1:2
     YhatBreakTest = w1b .* YhatGraphTest + w2b .* YhatGatedTestR2 + w3b .* ChTest + bBreak;
 
     % ---- Report: check set ----
+    % This part prints the scores on the check group, so we can see how each model did before the real test.
     fprintf('\n=== Held-in check set (%d experiments), %s ===\n', numel(checkPos), data.organs{heldOut});
     fprintf('%-28s %8s %8s %8s %8s %8s\n', 'Method', 'MSE', 'r_all', 'r_deg50*', 'prec20', 'spread');
     score_cohort_b('Ridge (full)', YhatRidgeCheck, Ycheck, isSharedCheck);
@@ -361,6 +385,7 @@ for fi = 1:2
     score_cohort_b('Breakthrough (R1+R2+R3)', YhatBreakCheck, Ycheck, isSharedCheck);
 
     % ---- Report: held-out test set ----
+    % This part prints the scores on the organ the models never saw, so we can see how each model did on fresh data.
     fprintf('\n=== Held-out test set (%s, %d experiments) ===\n', data.organs{heldOut}, numel(testIdx));
     fprintf('%-28s %8s %8s %8s %8s %8s\n', 'Method', 'MSE', 'r_all', 'r_deg50*', 'prec20', 'spread');
     score_cohort_b('Ridge (full)', YhatRidgeTest, Ytest, isSharedTest);
@@ -371,6 +396,7 @@ for fi = 1:2
     fprintf('* r_deg50 is a diagnostic: top-50 genes selected by |observed test response|.\n');
 
     % ---- Store this fold ----
+    % This part saves this organ's scores and guesses into the results box, so the final verdict can use them.
     foldResults(fi).organ = data.organs{heldOut};
     foldResults(fi).heldOut = heldOut;
     foldResults(fi).nTest = numel(testIdx);
@@ -417,12 +443,14 @@ for fi = 1:2
 end
 
 % ---- Save ----
+% This part writes all the results to a file on disk, so they can be looked at later without rerunning the whole script.
 savePath = fullfile('..', 'results', 'v2_breakthrough.mat');
 save(savePath, 'foldResults', 'evalOrgans', 'hubMask', 'hubThresh', ...
     'lambda1', 'lambda2Vals', 'lambdaStackB', 'diffuseT');
 fprintf('\nSaved breakthrough workspace to %s\n', savePath);
 
 % ---- Gating verdict (no benchmark is run here) ----
+% This part prints the final call on whether the new model beat the older ones, and it leaves the full nine organ test untouched.
 fprintf('\n=== Gating verdict ===\n');
 for fi = 1:2
     fr = foldResults(fi);
@@ -448,9 +476,11 @@ end
 fprintf('\nDone.\n');
 
 % ================= Local functions =================
+% The small helper tools below do the fitting and scoring math, so the main script stays short.
 
 function [G, H] = block_gram(P, Ymat, cellVec, baseline)
 % BLOCK_GRAM Gram matrix and cross term for [P; B; P.*B] features.
+% This small tool builds the math tables for the graph Ridge model without ever building the huge design table.
 %   P        nGenes x n prior matrix (Rank 2 priors here)
 %   Ymat     nGenes x n true responses
 %   cellVec  n x 1 cell-line index per experiment
@@ -498,6 +528,7 @@ end
 
 function Yhat = predict_graph_ridge(W, P, cellVec, baseline)
 % PREDICT_GRAPH_RIDGE Predict with graph-Laplacian Ridge weights W.
+% This small tool turns the graph Ridge weights into guesses for a new set of runs.
 %   W       3*nGenes x nGenes weight matrix
 %   P       nGenes x n prior matrix
 %   cellVec n x 1 cell-line index per experiment
@@ -512,6 +543,7 @@ end
 
 function [w1, w2, w3, b] = fit_breakthrough_stacker(Ar, Bd, Yt, hubMask, lambdaStack)
 % FIT_BREAKTHROUGH_STACKER Non-negative hub-interaction stacker.
+% This small tool blends the graph Ridge and Gated guesses into one final guess per gene.
 %   Ar, Bd  nGenes x n check predictions (graph Ridge OOF, Gated Rank 2)
 %   Yt      nGenes x n check truth
 %   hubMask nGenes x 1 logical, top-25% degree genes

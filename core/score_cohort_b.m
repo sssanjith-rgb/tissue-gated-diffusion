@@ -1,3 +1,5 @@
+% This file prints the scores for one model, split into shared drug tests and unseen drug tests.
+% It matters because unseen drugs are the hard part, so their scores deserve their own line.
 % Prints one model's scores split into shared-drug and unseen-drug experiments.
 % The split matters because unseen drugs are the hard part of this problem.
 function score_cohort_b(name, Yhat, Ytrue, isShared)

@@ -1,3 +1,6 @@
+% This file tests a model that mixes two views of the gene network, one close up and one far away.
+% It matters because the two views together might catch patterns that one view alone would miss.
+%
 % run_dual_scale_explorer.m
 % Phase 5 Path B: Multi-Scale Spectral Ensemble. Randomized 2-organ validation.
 %
@@ -53,12 +56,15 @@
 % Run from the scripts folder. Saves ../results/path_b_multiscale.mat.
 
 clear; clc;
+% This line wipes the workspace clean, so old numbers cannot mix into this run.
 
 dataDir = '../data_real';
 data = load_and_validate_data(dataDir);
+% This line loads the real drug response data, so the script has something to work on.
 nGenes = data.nGenes;
 
 % ---- 2-organ selection: reuse Path A's fold if it exists ----
+% This part loads the same two held out organs that Path A used, so the two paths are tested on the same data.
 organsFile = fullfile('..', 'results', 'phase5_evalOrgans.mat');
 if exist(organsFile, 'file')
     S = load(organsFile, 'evalOrgans');
@@ -78,6 +84,7 @@ fprintf('Held-out organs: %s (index %d) and %s (index %d).\n', ...
 fprintf('Target: test r_deg50 over 0.70, with r_all as a secondary metric.\n');
 
 % ---- Metadata audit: what lives in ../data_real/ ----
+% This part lists what data files are on hand, so the script knows what it can use.
 fprintf('\n=== Metadata audit: ../data_real/ ===\n');
 dlist = dir(fullfile('..', 'data_real'));
 for k = 1:numel(dlist)
@@ -93,12 +100,14 @@ fprintf('No drug-target, MoA, SMILES, dose, or time tables exist in ../data_real
 fprintf('Rank 2 therefore uses a graph-diffused mean prior, not per-drug features.\n');
 
 % ---- Tissue eigendecomposition once (gamma 1.0), cached to disk ----
+% This part breaks the gene network into its basic patterns once and saves them, so later steps can reuse them without redoing the slow math.
 fprintf('\n--- Computing tissue eigendecomposition (gamma 1.0) ---\n');
 [Vgated, lamGated] = compute_tissue_eigendecomp(data.A, data.baseline, 1.0);
 save(fullfile('..', 'results', 'eigCache.mat'), 'Vgated', 'lamGated');
 fprintf('Saved eigendecomposition to ../results/eigCache.mat\n');
 
 % ---- Hyperparameters ----
+% This part sets the fixed numbers that steer the fitting, so the rest of the script uses the same settings.
 lambdaRidge = 10;
 lambdaLoss = 0.5;
 maxFit = 5000;
@@ -114,8 +123,10 @@ thetaDiffT1 = [1, 0.5, 1.5, 4.0, 1, 0, 0, 0];
 thetaDiffT2 = [1, 0.5, 1.5, 4.0, 0, 0, 1, 0];
 
 % ---- Per-fold results store ----
+% This part makes an empty box to hold the scores from each organ, so nothing is lost as the loop runs.
 foldResults = struct();
 
+% The loop below runs once for each held out organ, so each organ gets its own test.
 for fi = 1:2
     heldOut = evalOrgans(fi);
     fprintf('\n########## FOLD %d of 2: held-out %s (index %d) ##########\n', ...
@@ -123,6 +134,7 @@ for fi = 1:2
     testIdx = find(data.organIdx == heldOut);
     trainIdx = find(data.organIdx ~= heldOut);
 % Build the leakage-free prior for this fold, then score every model on it.
+% This line builds the starting guesses for this organ using training data only, so the test stays honest.
     priorsFold = compute_fold_priors(data, heldOut);
     priorsTrain = priorsFold(:, trainIdx);
     priorsTest = priorsFold(:, testIdx);
@@ -134,6 +146,7 @@ for fi = 1:2
 
     % Fit sample and check set, mirroring run_fused_stacker_baseline.m
     % so the check set is disjoint from the diffusion fit sample.
+    % This part splits the training data into a group for fitting and a group for checking, so the check scores stay honest.
     if numel(trainIdx) > maxFit
         samplePositions = unique(round(linspace(1, numel(trainIdx), maxFit)));
     else
@@ -157,6 +170,7 @@ for fi = 1:2
     end
 
     % Cohort labels (Shared-Drug vs Unseen-Drug) for test and check sets.
+    % This part marks each test run as one where the drug was seen in another organ or one where it was not, so the scores can be split both ways.
     [~, drugNum] = ismember(data.drugIDsAll, data.drugIDs);
     drugOrganCount = accumarray([drugNum, data.organIdx], 1, ...
         [numel(data.drugIDs), numel(data.organs)]);
@@ -174,6 +188,8 @@ for fi = 1:2
         numel(checkPos), sum(isSharedCheck), sum(~isSharedCheck));
 
     % ---- Rank 2: graph-diffused mean prior for unseen drugs ----
+    % This part gives new drugs a starting guess built from the average of known drugs, spread along the gene network.
+    % It is needed because a new drug starts with no data of its own.
     % Mean prior profile from training experiments only (leakage-free).
     meanPrior = mean(priorsTrain, 2);
     % Diffuse it once per cell line through that cell line tissue-gated graph.
@@ -211,6 +227,7 @@ for fi = 1:2
         norm(diffPriorCell(:, cellTest(1))), norm(meanPrior));
 
     % ---- Baselines on ORIGINAL priors (Phase 4, for a fair comparison) ----
+    % This part runs the older models on the plain starting data, so the new model has something fair to beat.
     % Full Ridge (original priors).
     Xtrain = priorsTrain.';
     YtrainT = Ytrain.';
@@ -236,6 +253,7 @@ for fi = 1:2
     YhatGatedTest = predict_diffusion_batch(priorsTest, Vgated, lamGated, cellTest, thetaGated);
 
     % ---- V2 Stacked Ridge + Gated Diffusion (baseline, original priors) ----
+    % This part rebuilds the V2 model the same way as before, so its score can be compared side by side.
     % Identical to run_fused_stacker_baseline.m, so V2 reproduces exactly.
     fprintf('\n--- V2: Out-of-Fold Stacked Ridge + Gated (original priors) ---\n');
     w1v = zeros(nGenes, 1);
@@ -258,6 +276,7 @@ for fi = 1:2
     YhatStackedTest = w1v .* YhatRidgeTest + w2v .* YhatGatedTest + bv;
 
     % ---- Path B: Full Ridge on Rank-2 priors ----
+    % This part runs the simple Ridge model on the improved starting guesses, so we can see how much the new guesses help on their own.
     XtrainR2 = priorsTrainR2.';
     WridgeFullR2 = (XtrainR2.' * XtrainR2 + lambdaRidge * eye(nGenes)) \ (XtrainR2.' * YtrainT);
     YhatRidgeCheckR2 = (PcheckR2.' * WridgeFullR2).';
@@ -269,6 +288,7 @@ for fi = 1:2
     YhatRidgeOOFCheckR2 = (PcheckR2.' * WridgeOOFR2).';
 
     % ---- Path B: dual-scale spectral diffusion (Rank-2 priors) ----
+    % This part builds two spread out guesses, one close up and one far away, from the improved starting data.
     % Pure diffusions at t = 0.5 (local) and t = 4.0 (global). These are
     % fixed transforms of the prior, no fitting, so computing them on
     % the check set is leakage-free.
@@ -282,6 +302,7 @@ for fi = 1:2
     fprintf('Diffusion t = 0.5 alone, check r_all %.4f. Diffusion t = 4.0 alone, check r_all %.4f.\n', rT1c, rT2c);
 
     % ---- Path B: multi-scale stacker (3-input, |Y|-weighted, lambda_stack 10.0) ----
+    % This part blends the Ridge guess and the two spread out guesses into one final guess, giving more weight to genes with big true changes.
     fprintf('\n--- Path B: multi-scale stacker (non-negative, |Y|-weighted, lambda_stack %.1f) ---\n', lambdaStackB);
     [w1b, w2b, w3b, bb] = fit_pathb_stacker(YhatRidgeOOFCheckR2, YhatDiffT1CheckR2, YhatDiffT2CheckR2, Ycheck, lambdaStackB);
     fprintf('Path B stacking weights: mean w1 (Ridge) %.4f, mean w2 (t=0.5) %.4f, mean w3 (t=4.0) %.4f, mean b %.4f.\n', ...
@@ -292,6 +313,7 @@ for fi = 1:2
     YhatPathBTest = w1b .* YhatRidgeTestR2 + w2b .* YhatDiffT1TestR2 + w3b .* YhatDiffT2TestR2 + bb;
 
     % ---- Report: check set ----
+    % This part prints the scores on the check group, so we can see how each model did before the real test.
     fprintf('\n=== Held-in check set (%d experiments), %s ===\n', numel(checkPos), data.organs{heldOut});
     fprintf('%-28s %8s %8s %8s %8s %8s\n', 'Method', 'MSE', 'r_all', 'r_deg50*', 'prec20', 'spread');
     score_cohort_b('Ridge (full, orig)', YhatRidgeCheck, Ycheck, isSharedCheck);
@@ -303,6 +325,7 @@ for fi = 1:2
     score_cohort_b('Path B Multi-Scale (R2)', YhatPathBCheck, Ycheck, isSharedCheck);
 
     % ---- Report: held-out test set ----
+    % This part prints the scores on the organ the models never saw, so we can see how each model did on fresh data.
     fprintf('\n=== Held-out test set (%s, %d experiments) ===\n', data.organs{heldOut}, numel(testIdx));
     fprintf('%-28s %8s %8s %8s %8s %8s\n', 'Method', 'MSE', 'r_all', 'r_deg50*', 'prec20', 'spread');
     score_cohort_b('Ridge (full, orig)', YhatRidgeTest, Ytest, isSharedTest);
@@ -315,6 +338,7 @@ for fi = 1:2
     fprintf('* r_deg50 is a diagnostic: top-50 genes selected by |observed test response|.\n');
 
     % ---- Store this fold ----
+    % This part saves this organ's scores and guesses into the results box, so the final verdict can use them.
     foldResults(fi).organ = data.organs{heldOut};
     foldResults(fi).heldOut = heldOut;
     foldResults(fi).nTest = numel(testIdx);
@@ -363,12 +387,14 @@ for fi = 1:2
 end
 
 % ---- Save ----
+% This part writes all the results to a file on disk, so they can be looked at later without rerunning the whole script.
 savePath = fullfile('..', 'results', 'path_b_multiscale.mat');
 save(savePath, 'foldResults', 'evalOrgans', 'lambdaStackB', 'diffuseT', ...
     'thetaDiffT1', 'thetaDiffT2');
 fprintf('\nSaved Path B workspace to %s\n', savePath);
 
 % ---- Gating verdict (no benchmark is run here) ----
+% This part prints the final call on whether the new model beat the older ones, and it leaves the full nine organ test untouched.
 fprintf('\n=== Gating verdict: Path B (Multi-Scale) ===\n');
 for fi = 1:2
     fr = foldResults(fi);
@@ -400,9 +426,11 @@ fprintf('The full 9-organ benchmark stays gated until Sanjith says to run it.\n'
 fprintf('\nDone.\n');
 
 % ================= Local functions =================
+% The small helper tools below do the fitting and scoring math, so the main script stays short.
 
 function [w1, w2, w3, b] = fit_pathb_stacker(Ar, Bd, Cd, Yt, lambdaStack)
 % FIT_PATHB_STACKER Non-negative 3-input stacker with DEG50 weighting (Path B).
+% This small tool blends the Ridge guess and the two spread out guesses into one final guess per gene.
 %   Ar, Bd, Cd  nGenes x n check predictions (Ridge OOF Rank-2,
 %               diffusion t=0.5 Rank-2, diffusion t=4.0 Rank-2)
 %   Yt          nGenes x n check truth

@@ -1,3 +1,5 @@
+% This file holds the shared helper that blends several predictions into one better prediction for each gene.
+% It matters because blending the models this way gives steadier scores than using any one model alone.
 classdef common_utils
 % COMMON_UTILS Consolidated shared helpers for the Tissue-Gated Diffusion
 % Phase 5 scripts (Path C onward). This replaces the duplicated stacker
@@ -12,6 +14,7 @@ classdef common_utils
 % are not moved here so the verified scripts that use them keep working.
 
     methods (Static)
+        % The helpers below are grouped together so every script can call them by name.
 
         function [W, b] = fit_bounded_stacker(Preds, Yt, alpha, lambdaStack, lambdaVar, hingeGain)
         % FIT_BOUNDED_STACKER Unified non-negative bounded stacker.
@@ -52,6 +55,8 @@ classdef common_utils
         % weight are refit with lsqnonneg on the weighted
         % ridge-augmented system, then clipped to [0, 1].
         % Returns W (nGenes x nInputs weights) and b (nGenes x 1 intercept).
+        % This part finds the best mix of predictions for each gene while keeping every weight between zero and one.
+        % The mix is kept small and steady so no single prediction can take over the answer.
             nInputs = numel(Preds);
             nGenes = size(Yt, 1);
 
@@ -122,6 +127,8 @@ classdef common_utils
 
         function [W, b] = fit_weighted_ridge(Preds, Yt, Wm, lambdaStack)
         % FIT_WEIGHTED_RIDGE One weighted ridge fit for the stacker.
+        % This part does one weighted fit that finds the best mix for the given weights.
+        % It is used twice, once for the first fit and again after the background genes get extra weight.
         %   Preds, Yt, Wm as in fit_bounded_stacker. Returns the bounded
         %   weights W and intercept b. Used by fit_bounded_stacker for
         %   both the initial fit and the soft-hinge refit.
@@ -130,6 +137,7 @@ classdef common_utils
             sumW = sum(Wm, 2);
             ym = sum(Wm .* Yt, 2) ./ sumW;
             % Weighted row-centred inputs and truth.
+            % The inputs and the truth are centred first so the shift can be handled on its own.
             Y0 = Yt - ym;
             C0 = cell(1, nInputs);
             cm = zeros(nGenes, nInputs);
@@ -138,6 +146,7 @@ classdef common_utils
                 C0{ii} = Preds{ii} - cm(:, ii);
             end
             % Gram matrix G (nInputs x nInputs) and right-hand side h,
+            % This part builds the small tables that the fit solves for each gene.
             % per gene. G(i,j) = sum(Wm .* C0{i} .* C0{j}, 2).
             G = zeros(nGenes, nInputs, nInputs);
             h = zeros(nGenes, nInputs);
@@ -156,6 +165,7 @@ classdef common_utils
                 W(g, :) = wg.';
             end
             % Non-negativity: refit violating genes with lsqnonneg.
+            % Genes that got a negative weight are refit so every weight stays at zero or above.
             bad = any(W < 0, 2);
             if any(bad)
                 sq = sqrt(lambdaStack);
@@ -175,6 +185,7 @@ classdef common_utils
                 end
             end
             % Bound the weights to [0, 1] and enforce sum(w) <= 1.
+            % The weights are then clipped and scaled so they stay in range and add up to one at most.
             W = min(max(W, 0), 1);
             sw = sum(W, 2);
             over = sw > 1;
@@ -183,11 +194,14 @@ classdef common_utils
                 W(over, :) = W(over, :) .* sc;
             end
             % Intercept from the weighted row means.
+            % The shift is then worked out from the weighted means so the mix lines up with the truth.
             b = ym - sum(W .* cm, 2);
         end
 
         function [Wout, b] = refit_intercept(Preds, Yt, W, Wm)
         % REFIT_INTERCEPT Recompute the intercept after the weights change.
+        % This part works out a fresh shift after the weights have been shrunk.
+        % The weights themselves do not change here, only the shift is redone.
         %   Used after spread-calibration shrinking. W is unchanged.
             nInputs = numel(Preds);
             nGenes = size(Yt, 1);

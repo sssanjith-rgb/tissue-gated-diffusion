@@ -1,3 +1,6 @@
+% This file takes the saved V2 results and blends them in a safer way that never overshoots.
+% It matters because a blend that stays between the two base models holds up better on new organs.
+%
 % run_fused_stacker_enhanced.m
 % Branch D follow-up, Phase 3 Step 2: a convex, non-negative
 % regularized stacking model that combines Full Ridge and Gated
@@ -53,11 +56,13 @@
 % script never runs the full 9-organ benchmark.
 
 clear; clc;
+% This line wipes the workspace clean, so old numbers cannot mix into this run.
 
 lambdaEnh = 1.0;
 betaVals = [1.00, 0.20, 0.10, 0.05];
 
 % ---- Load the champion workspace ----
+% This part loads the saved V2 results, so this script does not have to refit the base models.
 champPath = fullfile('..', 'results', 'v2_stacked_champion.mat');
 if ~exist(champPath, 'file')
     error('Champion file not found: %s. Run run_fused_stacker_baseline.m first.', champPath);
@@ -79,6 +84,7 @@ fprintf('Check set %d experiments, test set %d experiments.\n', ...
     size(Ycheck, 2), size(Ytest, 2));
 
 % ---- Gene degrees from the STRING adjacency ----
+% This part counts how many links each gene has in the network, so well linked genes can lean more on the spread out guess.
 adjPath = fullfile('..', 'data_real', 'adj_978.csv');
 A = readmatrix(adjPath);
 assert(size(A, 1) == size(A, 2), 'Adjacency must be square.');
@@ -90,6 +96,7 @@ fprintf('Gene degrees: min %.4f, median %.4f, max %.4f (normalized).\n', ...
 fprintf('Genes with degree above 0.5: %d of %d.\n', sum(d > 0.5), numel(d));
 
 % ---- Fit the convex degree-weighted stacking weights (vectorized) ----
+% This part picks one blend weight per gene from the check group, pulled toward how well linked the gene is.
 % Per gene, fit w in [0, 1] on the check set:
 %   w = (sum((yd-yr)*(y-yr)) + lambda*d) / (sum((yd-yr)^2) + lambda)
 % using the out-of-fold Ridge check predictions and the Gated check
@@ -108,6 +115,7 @@ fprintf('Correlation between w_diff and degree d: %.4f.\n', ...
     pearson_fusion(wDiff, d));
 
 % ---- Apply the convex blend at each beta ----
+% This part mixes the Ridge and Gated guesses at four strengths, so we can see how much of the spread out guess helps.
 % Yhat = Y_ridge + beta * w * (Y_diff - Y_ridge). On the check set
 % the Ridge side uses the out-of-fold Ridge predictions; on the test
 % set it uses Full Ridge.
@@ -122,6 +130,7 @@ for bi = 1:nBeta
 end
 
 % ---- Report ----
+% This part prints the scores for each model on the check group and on the held out organ.
 fprintf('\n=== Held-in check set (%d experiments) ===\n', size(Ycheck, 2));
 fprintf('%-28s %8s %8s %8s %8s\n', 'Method', 'MSE', 'r_all', 'prec20', 'spread');
 score_cohort('Ridge (full)', YhatRidgeCheck, Ycheck, isSharedCheck);
@@ -139,6 +148,7 @@ for bi = 1:nBeta
 end
 
 % ---- Save the enhanced workspace ----
+% This part writes the blend weights and the new guesses to a file, so later scripts can load them.
 savePath = fullfile('..', 'results', 'v2_stacked_enhanced.mat');
 YhatEnhCheck = YhatEnhCheckAll{1};
 YhatEnhTest = YhatEnhTestAll{1};
@@ -150,6 +160,7 @@ fprintf('\nDone.\n');
 
 function score_cohort(name, Yhat, Ytrue, isShared)
 % Prints All, Shared-Drug and Unseen-Drug metrics on one line each.
+% This small tool prints the scores for one model, split by drug type, so the table is easy to read.
 [mseA, rA, pA, sA] = metrics_fusion(Yhat, Ytrue);
 fprintf('%-28s %8.6f %8.4f %8.4f %8.4f\n', name, mseA, rA, pA, sA);
 if any(isShared)
@@ -163,6 +174,7 @@ end
 end
 
 % MSE, mean correlation, precision at 20 and spread for one set of predictions.
+% This small tool works out the four scores for one set of guesses.
 function [mse, rAll, prec20, spread] = metrics_fusion(Yhat, Ytrue)
 err = Yhat - Ytrue;
 mse = mean(err(:).^2);
@@ -187,6 +199,7 @@ spread = sHat / sTrue;
 end
 
 % Pearson correlation between two vectors, with 0 for a flat input.
+% This small tool measures how well two lists of numbers move together.
 function r = pearson_fusion(a, b)
 a = a(:);
 b = b(:);

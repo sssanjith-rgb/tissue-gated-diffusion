@@ -1,3 +1,5 @@
+% This file measures how closely two lists of numbers move together.
+% It matters because nearly every score in the project rests on this one small measure.
 % Pearson correlation between two vectors.
 % Returns 0 when either vector has no spread, so a flat input never breaks a score.
 % The code uses this helper wherever a correlation is needed.

@@ -1,3 +1,5 @@
+% This file runs a paired test that asks whether one method truly beats another on the same tests.
+% It matters because a small average gain could be luck, and this test weighs the evidence.
 function [p, W, z] = wilcoxon_signed_rank_base(x, y)
 %WILCOXON_SIGNED_RANK_BASE Two-sided paired Wilcoxon signed-rank test.
 %   [p, W, z] = wilcoxon_signed_rank_base(x, y) compares two paired

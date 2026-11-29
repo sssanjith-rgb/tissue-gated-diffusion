@@ -1,3 +1,5 @@
+% This file checks whether the genes the model flags most fall inside known biology pathways.
+% It matters because a model that only fits numbers could still point at genes with no shared biology.
 function enrichTable = pathway_enrichment_validation(data, resultsInput, geneSymbols)
 %PATHWAY_ENRICHMENT_VALIDATION Pathway enrichment of the gated predictions.
 %   enrichTable = pathway_enrichment_validation(data, resultsInput, geneSymbols)
@@ -58,6 +60,7 @@ function enrichTable = pathway_enrichment_validation(data, resultsInput, geneSym
 % KEGG and Reactome cancer and drug signalling pathways. Every gene
 % listed here is one of the 978 LINCS L1000 landmark genes, checked
 % against GSE92742_Broad_LINCS_gene_info.txt.
+% The known pathways below are the yardstick, so each predicted set can be judged against real biology.
 pathwayNames = {'MAPK signaling', 'PI3K-Akt signaling', 'p53 signaling', ...
     'Apoptosis', 'Cell cycle', 'DNA repair', 'Focal adhesion', 'Wnt signaling'};
 pathwayGenes = {
@@ -92,6 +95,7 @@ if numel(geneSymbols) ~= data.nGenes
 end
 
 % Benchmark results, either as a table or as a file path to it.
+% The results can arrive as a table in memory or as a file, so both forms are handled here.
 if ischar(resultsInput) || isstring(resultsInput)
     results = readtable(char(resultsInput));
 else
@@ -123,6 +127,7 @@ for p = 1:nPathways
 end
 
 % One result row per organ per pathway.
+% Space for one row per organ and pathway is set aside before the loop starts.
 nGenes = data.nGenes;
 nDraw = 50;
 outOrgan = strings(nOrgansRun * nPathways, 1);
@@ -186,6 +191,7 @@ for f = 1:nOrgansRun
         outLogP(row) = -log10(max(pval, 1e-300));
     end
     % Best pathway for this organ, by smallest p value.
+    % The pathway with the smallest chance score is then printed for this organ.
     organRows = (row - nPathways + 1):row;
     [~, bestLocal] = min(outP(organRows));
     fprintf('  %s: top pathway %s, overlap %d of %d, Jaccard %.3f, p = %.4g\n', ...
@@ -208,6 +214,8 @@ function p = hypergeometric_tail(k, K, n, N)
 %   every binomial coefficient evaluated in log space through
 %   gammaln, so the factorials never overflow. The terms are summed
 %   with a log-sum-exp step, which keeps the sum accurate when the
+% This part works out how likely an overlap this big is if genes were picked at random.
+% A small chance score means the overlap is hard to explain by luck alone.
 %   terms span many orders of magnitude.
 if k <= 0
     p = 1;
@@ -233,6 +241,7 @@ function lb = log_binom(a, b)
 %   lb = log_binom(a, b) returns log C(a, b). It is -Inf when b is
 %   outside 0 to a, which marks a term that cannot occur and drops it
 %   from the sum.
+% This part works out the log of a choose number without letting huge factorials overflow.
 if b < 0 || b > a
     lb = -Inf;
 else

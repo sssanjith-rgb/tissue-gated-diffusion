@@ -1,3 +1,5 @@
+% This file runs the best Skin blend again on Kidney to see if it works on a new organ.
+% It matters because a blend that only works on Skin would not be trusted on other organs.
 % crossval_fused_stacker_kidney.m
 % Phase 3 Step 3: single-organ cross-validation of the V2 Stacked
 % champion and the enhanced convex blend on the Kidney fold
@@ -43,12 +45,16 @@
 
 clear; clc;
 
+% This part picks Kidney as the held out organ and loads the real data.
+% Kidney is a new test so the blend has to prove itself again from scratch.
 heldOut = 3;  % Kidney
 dataDir = '../data_real';
 data = load_and_validate_data(dataDir);
 
 testIdx = find(data.organIdx == heldOut);
 trainIdx = find(data.organIdx ~= heldOut);
+% This part builds the starting guess for this fold without letting test answers leak in.
+% A clean start keeps the test fair.
 % Build the leakage-free prior for this fold, then score every model on it.
 priorsFold = compute_fold_priors(data, heldOut);
 priorsTrain = priorsFold(:, trainIdx);
@@ -66,6 +72,8 @@ lambdaStack = 1.0;
 lambdaEnh = 1.0;
 betaVals = [1.00, 0.20, 0.10, 0.05];
 
+% This part picks a small fit set and a separate check set that do not overlap.
+% Keeping them apart stops the check from flattering a guess that already saw those rows.
 % Fit sample and check set, mirroring check_model_fit.m so the check
 % set is disjoint from the diffusion fit sample.
 if numel(trainIdx) > maxFit
@@ -92,6 +100,8 @@ fprintf('Kidney cross-validation. Fit sample %d, check set %d, test set %d (held
 fprintf('V2 Stacked baseline, lambdaVar %.2f, lambdaCorr %.2f, grid mode.\n', ...
     lambdaVar, lambdaCorr);
 
+% This part marks each test and check case by whether its drug was seen in another organ.
+% That split shows if the blend works for new drugs as well as for known ones.
 % Cohort labels (Shared-Drug vs Unseen-Drug) for test and check sets.
 [~, drugNum] = ismember(data.drugIDsAll, data.drugIDs);
 drugOrganCount = accumarray([drugNum, data.organIdx], 1, ...
@@ -109,6 +119,8 @@ isSharedCheck = inOtherCheck > 0;
 fprintf('Check set: %d experiments, %d Shared-Drug, %d Unseen-Drug.\n', ...
     numel(checkPos), sum(isSharedCheck), sum(~isSharedCheck));
 
+% This part fits the plain Ridge guess that all the other guesses are judged against.
+% It gives a steady base line so any gain from blending can be seen plainly.
 % ---- Full Ridge (the benchmark anchor) ----
 Xtrain = priorsTrain.';
 YtrainT = Ytrain.';
@@ -118,6 +130,8 @@ YhatRidgeTest = (priorsTest.' * WridgeFull).';
 YhatRidgeCheck = (Pcheck.' * WridgeFull).';
 
 % ---- Standard Gated diffusion (gamma 1.0, grid mode) ----
+% This part fits the plain network guess on the training rows.
+% It is the network half that the blend will mix with Ridge.
 fprintf('\n--- Fitting standard Gated grid (gamma 1.0) ---\n');
 [thetaGated, lossGated] = train_diffusion_params(data, trainIdx, priorsTrain, 1.0, lambdaLoss, 'grid', tGrid, 400, 1200, lambdaVar, lambdaCorr, maxFit);
 fprintf('\nStandard Gated fit objective: %.6f\n', lossGated);
@@ -129,6 +143,8 @@ fprintf('\n');
 YhatGatedCheck = predict_diffusion_batch(Pcheck, Vgated, lamGated, cellCheck, thetaGated);
 YhatGatedTest = predict_diffusion_batch(priorsTest, Vgated, lamGated, cellTest, thetaGated);
 
+% This part fits a Ridge guess that never saw the check set.
+% That clean Ridge guess is needed so the blend can be learned fairly.
 % ---- Out-of-fold Ridge for the check set ----
 oofPos = setdiff(allPos, checkPos);
 Xoof = priorsTrain(:, oofPos).';
@@ -136,6 +152,8 @@ YoofT = data.Y(:, trainIdx(oofPos)).';
 WridgeOOF = (Xoof.' * Xoof + lambdaRidge * eye(data.nGenes)) \ (Xoof.' * YoofT);
 YhatRidgeOOFCheck = (Pcheck.' * WridgeOOF).';
 
+% This part learns the per gene mix of Ridge and the network guess on the check set.
+% It then uses that mix on the Kidney test set.
 % ---- V2 Stacked Ridge + Gated Diffusion ----
 fprintf('\n--- V2: Out-of-Fold Stacked Ridge + Gated ---\n');
 nGenes = data.nGenes;
@@ -160,6 +178,8 @@ fprintf('Stacking weights: fraction of genes with w2 > 0.1: %.3f.\n', ...
 YhatStackedCheck = w1 .* YhatRidgeOOFCheck + w2 .* YhatGatedCheck + b;
 YhatStackedTest = w1 .* YhatRidgeTest + w2 .* YhatGatedTest + b;
 
+% This part prints the Part 1 scores on the check set and on the Kidney test set.
+% It shows if the stacked blend beats Ridge and the plain network guess on Kidney.
 % ---- Report Part 1 ----
 fprintf('\n=== Held-in check set (%d experiments) ===\n', numel(checkPos));
 fprintf('%-28s %8s %8s %8s %8s\n', 'Method', 'MSE', 'r_all', 'prec20', 'spread');
@@ -173,6 +193,8 @@ score_cohort('Ridge (full)', YhatRidgeTest, Ytest, isSharedTest);
 score_cohort('Gated grid', YhatGatedTest, Ytest, isSharedTest);
 score_cohort('V2 Stacked Ridge+Gated', YhatStackedTest, Ytest, isSharedTest);
 
+% This part saves the Kidney blend and its scores to a file.
+% Saving it keeps the Kidney result so Part 2 can build on it without refitting.
 % ---- Save the Kidney champion workspace ----
 savePath = fullfile('..', 'results', 'v2_stacked_champion_kidney.mat');
 save(savePath, 'w1', 'w2', 'b', 'thetaGated', 'lossGated', ...
@@ -183,9 +205,13 @@ save(savePath, 'w1', 'w2', 'b', 'thetaGated', 'lossGated', ...
     'lambdaRidge', 'lambdaStack', 'heldOut', 'checkPos', 'testIdx');
 fprintf('\nSaved Kidney champion workspace to %s\n', savePath);
 
+% This part starts the second half which adds a gentler blend that leans on gene links.
+% It builds on the Kidney blend saved above instead of starting over.
 % ================= PART 2: Enhanced convex blend on Kidney =================
 fprintf('\n=== Enhanced convex blend on Kidney ===\n');
 
+% This part counts how many links each gene has in the gene network.
+% Genes with many links get a bigger share of the network guess in the blend below.
 % ---- Gene degrees from the STRING adjacency ----
 adjPath = fullfile('..', 'data_real', 'adj_978.csv');
 A = readmatrix(adjPath);
@@ -197,6 +223,8 @@ fprintf('Gene degrees: min %.4f, median %.4f, max %.4f (normalized).\n', ...
     min(d), median(d), max(d));
 fprintf('Genes with degree above 0.5: %d of %d.\n', sum(d > 0.5), numel(d));
 
+% This part works out one blend weight per gene that leans toward well linked genes.
+% The weight is kept between zero and one so the blend stays a fair mix.
 % ---- Fit the convex degree-weighted stacking weights (vectorized) ----
 delta = YhatGatedCheck - YhatRidgeOOFCheck;
 resid = Ycheck - YhatRidgeOOFCheck;
@@ -210,6 +238,8 @@ fprintf('Mean w_diff for hubs (d > 0.5): %.4f; for isolated genes (d < 0.1): %.4
 fprintf('Correlation between w_diff and degree d: %.4f.\n', ...
     pearson_fusion(wDiff, d));
 
+% This part tries the new blend at four strengths and makes guesses for check and test sets.
+% Trying four strengths shows how much of the network guess helps and how much hurts.
 % ---- Apply the convex blend at each beta ----
 nBeta = numel(betaVals);
 YhatEnhCheckAll = cell(1, nBeta);
@@ -221,6 +251,8 @@ for bi = 1:nBeta
     YhatEnhTestAll{bi} = (1 - wEff) .* YhatRidgeTest + wEff .* YhatGatedTest;
 end
 
+% This part prints the Part 2 scores on the check set and on the Kidney test set.
+% It shows if the gentler blend beats the plain stacked blend on Kidney.
 % ---- Report Part 2 ----
 fprintf('\n=== Held-in check set (%d experiments) ===\n', size(Ycheck, 2));
 fprintf('%-28s %8s %8s %8s %8s\n', 'Method', 'MSE', 'r_all', 'prec20', 'spread');
@@ -238,6 +270,8 @@ for bi = 1:nBeta
     score_cohort(sprintf('Enhanced convex b=%.2f', betaVals(bi)), YhatEnhTestAll{bi}, Ytest, isSharedTest);
 end
 
+% This part saves the enhanced Kidney blend and its scores to a file.
+% Saving it keeps the final Kidney result ready to compare with Skin.
 % ---- Save the Kidney enhanced workspace ----
 savePathEnh = fullfile('..', 'results', 'v2_stacked_enhanced_kidney.mat');
 YhatEnhCheck = YhatEnhCheckAll{1};
@@ -248,6 +282,8 @@ fprintf('\nSaved Kidney enhanced workspace to %s\n', savePathEnh);
 
 fprintf('\nDone.\n');
 
+% This helper prints the scores for one guess on all cases and then split by drug group.
+% It keeps the report in one place so every guess is scored the same way.
 function score_cohort(name, Yhat, Ytrue, isShared)
 % Prints All, Shared-Drug and Unseen-Drug metrics on one line each.
 [mseA, rA, pA, sA] = metrics_fusion(Yhat, Ytrue);
@@ -262,6 +298,8 @@ if any(~isShared)
 end
 end
 
+% This helper works out the error and match scores for one set of guesses.
+% It looks at each case in turn and then averages the scores across all cases.
 % MSE, mean correlation, precision at 20 and spread for one set of predictions.
 function [mse, rAll, prec20, spread] = metrics_fusion(Yhat, Ytrue)
 err = Yhat - Ytrue;
@@ -286,6 +324,8 @@ prec20 = prec20 / nExp;
 spread = sHat / sTrue;
 end
 
+% This helper works out how well two lists of numbers move together.
+% It gives zero when one list is flat and has no ups and downs to match.
 % Pearson correlation between two vectors, with 0 for a flat input.
 function r = pearson_fusion(a, b)
 a = a(:);

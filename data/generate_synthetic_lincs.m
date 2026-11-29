@@ -1,3 +1,5 @@
+% This file makes fake drug data that looks like real lab data so the method can be tested.
+% The true answers are known in advance so we can check if the method finds them back.
 % generate_synthetic_lincs.m
 % Creates realistic synthetic versions of the 4 standardized CSV files
 % for Context-Conditioned Spectral Graph Diffusion.
@@ -26,6 +28,8 @@ clear; clc;
 rng(42);  % fixed seed so results are reproducible
 
 %% Parameters
+% These numbers set the size of the fake data and the true values hidden inside it.
+% The test later tries to find those true values back.
 % Ground-truth parameters and experiment layout.
 % These values define the data the benchmark must later recover, so fitted values can be checked against known truth.
 nGenes  = 978;
@@ -51,6 +55,8 @@ fprintf('Generating synthetic LINCS data: %d genes, %d cell lines, %d drugs, %d 
     nGenes, nCells, nDrugs, nExp);
 
 %% 1. STRING-like adjacency A, 978 x 978
+% This step builds the map of which genes are linked to which other genes.
+% Genes with many links act as hubs just like in real gene networks.
 % A sparse, hub-like protein interaction network.
 % Hub genes carry more edges, as in real interaction data, and the weights stand in for STRING scores scaled to the unit interval.
 % Hub genes get higher connection probability, mimicking real PPI degree
@@ -89,6 +95,7 @@ for c = 1:nCells
 end
 
 %% 3. Tissue eigendecompositions, one per cell line
+% This step works out the wiring for each cell line once so it can be reused for every drug.
 % One spectral decomposition per cell line.
 % The Laplacian depends only on the gate and the cell line, so it is decomposed once here and reused for every drug.
 % Lc depends only on gamma and cell line, so eigendecompose once here
@@ -156,6 +163,7 @@ for d = 1:nDrugs
 end
 
 %% 5. Write the 4 standardized CSV files
+% This step saves the four tables and the true values to files for the test to read.
 % The four standard files and the ground truth.
 % These files match the pipeline schema exactly, so the same loader and benchmark run unchanged on synthetic and real data.
 writematrix(A, fullfile(outDir, 'adj_978.csv'));
