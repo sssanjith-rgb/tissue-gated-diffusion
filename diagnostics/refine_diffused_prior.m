@@ -347,7 +347,9 @@ for fi = 1:2
             alpha = alphaVals(ai);
             lamV = lambdaVarVals(vi);
             gridID{ci} = sprintf('a%.1f_lv%.1f', alpha, lamV);
-            [w1g, w2g, bg] = fit_two_input_stacker_b(YhatRidgeOOFCheckR2, YhatGatedCheckR2, Ycheck, alpha, lambdaStackV3, lamV);
+% The shared bounded stacker fits both predictions at once with the same balance and spread settings.
+            [Wg, bg] = common_utils.fit_bounded_stacker({YhatRidgeOOFCheckR2, YhatGatedCheckR2}, Ycheck, alpha, lambdaStackV3, lamV, 0);
+            w1g = Wg(:, 1); w2g = Wg(:, 2);
             gridW(ci, :) = [mean(w1g), mean(w2g), mean(bg)];
             YhatGridCheck{ci} = w1g .* YhatRidgeOOFCheckR2 + w2g .* YhatGatedCheckR2 + bg;
             YhatGridTest{ci} = w1g .* YhatRidgeTestR2 + w2g .* YhatGatedTestR2 + bg;
